@@ -85,6 +85,8 @@ refresh.registerCommitUnit({
     // Per-source ages and coverage replace the old single-report status line.
     $('#status').classList.add('hidden');
     sourceStatus.sync(data.merge?.sources || []);
+    const monthlyChart = $('#monthly-chart');
+    monthlyChart.scrollLeft = monthlyChart.scrollWidth;
   },
 });
 
