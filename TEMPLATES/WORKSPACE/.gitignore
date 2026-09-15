@@ -13,6 +13,9 @@ projects/*/project/
 # Operator-maintained notes
 OPERATOR-NOTES.md
 
+# macOS metadata
+.DS_Store
+
 # Tool-local workspace adapters and config
 .pi/
 .opencode/
