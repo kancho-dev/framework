@@ -79,7 +79,8 @@ Gauge color compares the used share with the elapsed share of its reset window:
 blue means usage is below 70% of elapsed-window pace and could be favored, green is on pace,
 yellow is at least 15% ahead of pace, and red is at least 50% ahead. Blue waits
 until 20% of the window has elapsed; yellow/red absolute safeguards apply at 85%
-and 95% used. Missing or invalid timing falls back to the original static
+and 95% used. When pace and absolute safeguards overlap, the most severe color
+wins. Missing or invalid timing falls back to the original static
 remaining-percent thresholds. An absent or null window is unavailable, never
 100% remaining.
 

@@ -45,6 +45,18 @@ test('grades usage against elapsed reset-window pace', () => {
   assert.equal(gaugeLevel(provider(70, 8 / (7 * 24)), NOW), 'critical', '30% weekly usage after eight hours is critical');
 });
 
+test('uses the most severe level when pace and absolute safeguards overlap', () => {
+  const provider = (remainingPercent, elapsedFraction) => ({
+    status: 'ok',
+    remainingPercent,
+    windowDurationMins: 300,
+    resetsAt: new Date(NOW + (1 - elapsedFraction) * 300 * 60_000).toISOString(),
+  });
+
+  assert.equal(gaugeLevel(provider(15, 0.32), NOW), 'critical', 'critical pace overrides a low absolute safeguard');
+  assert.equal(gaugeLevel(provider(5, 0.95), NOW), 'critical', 'a critical absolute safeguard overrides less severe pace');
+});
+
 test('applies absolute safeguards and falls back when window timing is unusable', () => {
   const provider = (remainingPercent, overrides = {}) => ({ status: 'ok', remainingPercent, windowDurationMins: 10080, resetsAt: null, ...overrides });
   assert.equal(gaugeLevel(provider(15, { resetsAt: new Date(NOW + 60_000).toISOString() }), NOW), 'low');
