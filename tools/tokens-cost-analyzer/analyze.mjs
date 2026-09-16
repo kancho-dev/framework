@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { atomicWrite } from './atomic-write.mjs';
 import { SCHEMA, SCHEMA_VERSION, buildReportHeader, stampRecordIdentity } from './report-contract.mjs';
-import { loadSourcesConfig } from './sources-config.mjs';
+import { loadSourcesConfig, selectLocalSources } from './sources-config.mjs';
 import { dailyUsage } from './rollups.mjs';
 import { estimateCost } from './cost-estimator.mjs';
 import { derivationContextFingerprint } from './derivation-semantics.mjs';
@@ -46,6 +46,10 @@ const analysis = { mode: limit == null ? 'full-history' : 'limited', limit, limi
 const generatorVersion = await readGeneratorVersion();
 const pricing = await loadPricing(pricingPath, bundledPricingPath);
 const sourcesConfig = await loadSourcesConfig(outDir);
+const localSources = new Set(selectLocalSources({
+  cli: args.source,
+  configured: sourcesConfig.localSources,
+}));
 // One scan per machine, rooted at `self.root`; configured workspaces partition
 // that scan rather than narrowing it.
 const scopes = parseSelfConfig(sourcesConfig.self, { workspaceRoot });
@@ -69,7 +73,7 @@ await collectSource('claude-code', () => readClaudeCodeRecords({ claudeRoot, sco
 const scanMs = elapsedSince(scanStartedAt);
 
 async function collectSource(source, read) {
-  if (!sourceRequested(args.source, source)) return;
+  if (!sourceRequested(source)) return;
   const sourceStartedAt = performance.now();
   try { records.push(...await read()); }
   catch (error) { warnings.push({ source, warning: safeError(error) }); }
@@ -144,12 +148,12 @@ function parseArgs(argv) {
 }
 
 function help() {
-  console.log(`Usage: node analyze.mjs [--workspace PATH] [--out DIR] [--pricing FILE] [--source pi|opencode|codex|claude-code] [--limit N|all]\n\nOutputs report.v1.json and daily.json. Defaults write to .tools-config/tokens-cost-analyzer/. The scan root and its workspace partitions come from sources.json when present, otherwise from --workspace. By default all in-scope sessions/files are analyzed; use --limit for a bounded recent sessions/files slice per source, not a record/message limit.`);
+  console.log(`Usage: node analyze.mjs [--workspace PATH] [--out DIR] [--pricing FILE] [--source pi[,opencode,codex,claude-code]] [--limit N|all]\n\nOutputs report.v1.json and daily.json. Defaults write to .tools-config/tokens-cost-analyzer/. The scan root and its workspace partitions come from sources.json when present, otherwise from --workspace. Local source precedence is --source, sources.json localSources, then all adapters. By default all in-scope sessions/files are analyzed; use --limit for a bounded recent sessions/files slice per source, not a record/message limit.`);
   process.exit(0);
 }
 
-function sourceRequested(requested, source) {
-  return !requested || requested === source;
+function sourceRequested(source) {
+  return localSources.has(source);
 }
 
 function parseLimit(value) {

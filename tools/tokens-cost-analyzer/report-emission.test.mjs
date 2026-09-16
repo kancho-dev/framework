@@ -38,6 +38,27 @@ const claudeEntry = (uuid, cwd, tokens) => ({
   message: { model: 'claude-test', usage: { input_tokens: tokens, output_tokens: 0 } },
 });
 
+test('CLI local-source selection honors config and explicit multi-source precedence', async (t) => {
+  const root = await workspace(t);
+  const outDir = join(root, 'out');
+  const piRoot = join(root, 'pi');
+  const claudeRoot = join(root, 'claude');
+  await writeJsonl(join(piRoot, encodePi(root), 'p.jsonl'), [
+    { type: 'message', id: 'pi-1', timestamp: '2026-01-02T03:04:05.000Z', message: { role: 'assistant', model: 'm', usage: { input: 5, output: 1 } } },
+  ]);
+  await writeJsonl(join(claudeRoot, 'p', 'c.jsonl'), [claudeEntry('claude-1', root, 10)]);
+  await mkdir(outDir, { recursive: true });
+  await writeFile(join(outDir, 'sources.json'), JSON.stringify({ localSources: ['pi'] }));
+
+  const env = { PI_SESSION_ROOT: piRoot, CLAUDE_PROJECTS_ROOT: claudeRoot, SESSION_SOURCES: 'claude-code' };
+  const configured = await analyze(root, outDir, [], env);
+  assert.deepEqual([...new Set(configured.records.map(({ source }) => source))], ['pi']);
+  assert.deepEqual(configured.report.warnings, [], 'unselected adapters are not attempted');
+
+  const explicit = await analyze(root, outDir, ['--source', 'pi,claude-code'], env);
+  assert.deepEqual([...new Set(explicit.records.map(({ source }) => source))].sort(), ['claude-code', 'pi']);
+});
+
 test('emits a valid v1 report whose origin lists only the workspaces present', async (t) => {
   const root = await workspace(t);
   const claudeRoot = join(root, 'claude');

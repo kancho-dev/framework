@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { exists, normalizeBasePath, readStaticText, safeError, sendHtml, sendJson, serveStaticPath, stripBasePath } from '../shared-web/http.mjs';
-import { loadSourcesConfig } from './sources-config.mjs';
+import { loadSourcesConfig, selectLocalSources } from './sources-config.mjs';
 import { parseSelfConfig, scanScope, SCAN_SCOPE_FILE } from './workspace-scope.mjs';
 import { loadExternalSources, readSourceStates } from './sources.mjs';
 import { mergeReports } from './merge.mjs';
@@ -250,10 +250,12 @@ export async function ensureArtifacts({ workspaceRoot, outputDir, refresh, manua
   await flight;
 }
 
-async function executeAnalysis({ workspaceRoot, outputDir, analysisLimit }) {
-  const analyzeArgs = [join(TOOL_DIR, 'analyze.mjs'), '--workspace', workspaceRoot, '--out', outputDir];
+export async function executeAnalysis({ workspaceRoot, outputDir, analysisLimit, env = process.env, exec = execFileAsync }) {
+  const config = await loadSourcesConfig(outputDir);
+  const localSources = selectLocalSources({ configured: config.localSources });
+  const analyzeArgs = [join(TOOL_DIR, 'analyze.mjs'), '--workspace', workspaceRoot, '--out', outputDir, '--source', localSources.join(',')];
   if (analysisLimit) analyzeArgs.push('--limit', analysisLimit);
-  await execFileAsync(process.execPath, analyzeArgs, { maxBuffer: 1024 * 1024 * 20 });
+  await exec(process.execPath, analyzeArgs, { maxBuffer: 1024 * 1024 * 20, env });
 }
 
 async function artifactIsFresh(path, now) {

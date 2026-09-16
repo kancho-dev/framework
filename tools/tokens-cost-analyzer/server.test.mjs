@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createTokensCostAnalyzerHandler, ensureArtifacts } from './server.mjs';
+import { createTokensCostAnalyzerHandler, ensureArtifacts, executeAnalysis } from './server.mjs';
 import { loadExternalSources } from './sources.mjs';
 import { fetchSource } from './source-fetch.mjs';
 import { createReportViewCache } from './report-view-cache.mjs';
@@ -158,6 +158,28 @@ test('artifact regeneration is age-guarded, single-flight, manual-aware, and ret
   await assert.rejects(ensureArtifacts(failing), /analysis failed/);
   await assert.rejects(ensureArtifacts(failing), /analysis failed/);
   assert.equal(attempts, 2, 'a failed analysis clears the in-flight slot');
+});
+
+test('Cockpit analysis passes the configured local subset and ignores unrelated source environments', async (t) => {
+  const outputDir = await mkdtemp(join(tmpdir(), 'tokens-analyzer-local-sources-'));
+  t.after(() => rm(outputDir, { recursive: true, force: true }));
+  const calls = [];
+  const exec = async (...args) => { calls.push(args); };
+
+  await writeFile(join(outputDir, 'sources.json'), JSON.stringify({ localSources: ['pi'] }));
+  await executeAnalysis({ workspaceRoot: outputDir, outputDir, env: { SESSION_SOURCES: 'opencode' }, exec });
+  assert.deepEqual(calls[0][1].slice(-2), ['--source', 'pi']);
+
+  await writeFile(join(outputDir, 'sources.json'), JSON.stringify({}));
+  await executeAnalysis({ workspaceRoot: outputDir, outputDir, env: { SESSION_SOURCES: 'opencode' }, exec });
+  assert.deepEqual(calls[1][1].slice(-2), ['--source', 'pi,opencode,codex,claude-code']);
+});
+
+test('Cockpit analysis rejects an invalid configured local source selection', async (t) => {
+  const outputDir = await mkdtemp(join(tmpdir(), 'tokens-analyzer-invalid-sources-'));
+  t.after(() => rm(outputDir, { recursive: true, force: true }));
+  await writeFile(join(outputDir, 'sources.json'), JSON.stringify({ localSources: ['pi', 'unknown'] }));
+  await assert.rejects(executeAnalysis({ workspaceRoot: outputDir, outputDir, exec: async () => {} }), /unsupported.*unknown/);
 });
 
 // --- merged loading below the request handler's catch ------------

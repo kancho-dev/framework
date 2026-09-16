@@ -15,7 +15,17 @@ CLI-only analysis is also available:
 node tools/tokens-cost-analyzer/analyze.mjs --workspace "$PWD"
 ```
 
-By default the analyzer reads all in-scope local sessions/files. For a faster recent-only CLI run, pass `--limit N` (or `--limit all` to be explicit about the default full-history behavior). `--limit N` limits recent sessions/files per source, not emitted records/messages.
+By default the analyzer reads all in-scope local sessions/files from Pi, OpenCode, Codex, and Claude Code. Select a subset persistently with `localSources` in `.tools-config/tokens-cost-analyzer/sources.json`:
+
+```json
+{ "schemaVersion": 1, "localSources": ["pi"] }
+```
+
+Manual and automatic server/Cockpit refreshes use this same selection, so unselected adapters are not attempted. The accepted names are `pi`, `opencode`, `codex`, and `claude-code`; an empty list or unknown name fails clearly rather than broadening the scan. Existing configurations without `localSources` keep the all-adapters default. External archived, file, and SSH reports remain independently configured in `sources[]`.
+
+Selection precedence is: CLI `--source` (a comma-separated subset), `sources.json` `localSources`, then all adapters. `localSources` is the sole persistent Analyzer source setting; Session Browser source settings never change Analyzer behavior.
+
+For a faster recent-only CLI run, pass `--limit N` (or `--limit all` to be explicit about the default full-history behavior). `--limit N` limits recent sessions/files per source, not emitted records/messages.
 
 The browser automatically refreshes the report every 10 minutes; manual and automatic refreshes rebuild full-history analysis by default. To make server/Cockpit refreshes bounded, launch the tool or Cockpit with `TOKENS_COST_ANALYZER_LIMIT=N`; use `TOKENS_COST_ANALYZER_LIMIT=all` to be explicit about full-history refresh. Limited reports show a trust flag and generated metadata so they are not mistaken for full-history totals.
 
@@ -65,7 +75,7 @@ This means a catch-all rooted at `~` links only if you have registered a Cockpit
 
 ## Aggregating other machines
 
-Configure remote machines as sources in the same `sources.json`. **With no `sources.json`, nothing here applies and the analyzer behaves exactly as it always has — no network, no merge, no extra UI.**
+Configure remote machines as sources in the same `sources.json`. **With no external `sources[]`, aggregation remains disabled — no network, no merge, and no extra source UI.**
 
 ```json
 {

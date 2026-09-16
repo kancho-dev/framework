@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadSourcesConfig } from './sources-config.mjs';
+import { loadSourcesConfig, selectLocalSources } from './sources-config.mjs';
 import { MAX_REPORT_BYTES } from './source-fetch.mjs';
 import { DEFAULT_REFRESH_MINUTES } from './sources-config.mjs';
 
@@ -16,7 +16,7 @@ async function outDir(t) {
 test('an absent sources.json yields the zero-config defaults', async (t) => {
   const dir = await outDir(t);
   assert.deepEqual(await loadSourcesConfig(dir), {
-    configured: false, self: null, sources: [], staleReportAfterHours: 24, staleFetchAfterHours: 24, maxReportBytes: MAX_REPORT_BYTES,
+    configured: false, self: null, localSources: null, sources: [], staleReportAfterHours: 24, staleFetchAfterHours: 24, maxReportBytes: MAX_REPORT_BYTES,
     refreshAfterMinutes: DEFAULT_REFRESH_MINUTES, retryAfterMinutes: DEFAULT_REFRESH_MINUTES,
   });
 });
@@ -69,6 +69,28 @@ test('a present config surfaces self, sources, and both stale thresholds', async
   assert.equal(config.staleReportAfterHours, 6);
   assert.equal(config.staleFetchAfterHours, 24, 'each threshold defaults independently');
   assert.deepEqual(config.sources, [{ id: 'laptop', type: 'ssh' }]);
+});
+
+test('local source adapters are validated without changing external sources', async (t) => {
+  const dir = await outDir(t);
+  await writeFile(join(dir, 'sources.json'), JSON.stringify({
+    localSources: ['pi'],
+    sources: [{ id: 'archive', type: 'archived' }],
+  }));
+  const config = await loadSourcesConfig(dir);
+  assert.deepEqual(config.localSources, ['pi']);
+  assert.deepEqual(config.sources, [{ id: 'archive', type: 'archived' }]);
+
+  for (const localSources of [[], ['', '  '], ['pi', 'unknown'], '']) {
+    await writeFile(join(dir, 'sources.json'), JSON.stringify({ localSources }));
+    await assert.rejects(loadSourcesConfig(dir), /localSources (must select at least one|contains unsupported)/);
+  }
+});
+
+test('local source precedence is CLI, config, then all', () => {
+  assert.deepEqual(selectLocalSources({ cli: 'codex,pi', configured: ['opencode'] }), ['codex', 'pi']);
+  assert.deepEqual(selectLocalSources({ configured: ['opencode'] }), ['opencode']);
+  assert.deepEqual(selectLocalSources(), ['pi', 'opencode', 'codex', 'claude-code']);
 });
 
 test('duplicate source ids fail fast', async (t) => {
