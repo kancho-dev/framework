@@ -85,13 +85,16 @@
       </section>
       <section id="reader" class="reader hidden">
         <header class="reader-header">
-          <div class="reader-top-actions">
-            <button id="bookmark-selected" type="button">☆ Bookmark</button>
-            <span id="metadata-provenance" class="metadata-provenance"></span>
-            <button id="reset-metadata" class="hidden" type="button">Reset to archived default</button>
-            <button id="copy-restore" type="button" title="Copy command to restore this session in Pi">Copy restore cmd</button>
+          <div class="reader-heading">
+            <h2 id="reader-title"></h2>
+            <div class="reader-top-actions">
+              <button id="bookmark-selected" type="button">☆ Bookmark</button>
+              <button id="copy-session-id" type="button" title="Copy only this session ID">Copy ID</button>
+              <button id="copy-restore" type="button" title="Copy command to restore this session in Pi">Copy restore cmd</button>
+              <span id="metadata-provenance" class="metadata-provenance"></span>
+              <button id="reset-metadata" class="hidden" type="button">Reset to archived default</button>
+            </div>
           </div>
-          <h2 id="reader-title"></h2>
           <div id="reader-relations" class="relations hidden"></div>
           <div id="reader-meta" class="meta"></div>
           <div class="tag-tools">

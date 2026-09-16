@@ -29,6 +29,8 @@ For a faster recent-only CLI run, pass `--limit N` (or `--limit all` to be expli
 
 The browser automatically refreshes the report every 10 minutes; manual and automatic refreshes rebuild full-history analysis by default. To make server/Cockpit refreshes bounded, launch the tool or Cockpit with `TOKENS_COST_ANALYZER_LIMIT=N`; use `TOKENS_COST_ANALYZER_LIMIT=all` to be explicit about full-history refresh. Limited reports show a trust flag and generated metadata so they are not mistaken for full-history totals.
 
+Use **Find a session cost** in the browser to search the current analysis by session ID, reference/path, source, machine, workspace, model, or date. Results show the session's estimated USD cost and mark estimates as partial or unavailable when records are unpriced or excluded.
+
 Each analysis run prints a `Timing:` line giving its total duration split into scan time per source and artifact emission, so a slowdown can be attributed to a source rather than guessed at as history grows. Derived records are cached in per-source shards and reused when the source is unchanged. Source file metadata (or OpenCode's `time_updated` watermark), pricing inputs, cost-estimator semantics, derivation semantics, the analyzer version, and workspace attribution configuration all participate in invalidation; a missing or corrupt shard is rebuilt automatically.
 
 By default it writes private generated output to:

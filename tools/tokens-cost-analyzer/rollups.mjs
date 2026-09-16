@@ -136,6 +136,7 @@ export function summarize(normalized, daily, subscriptions, merge = null) {
     const subscription = subscriptions.byMonth.find((m) => m.month === month)?.amount || 0;
     return { month, tokens, recordedCost: round(recorded), estimatedCost: round(estimated), subscriptionCost: subscription, effectiveSubscriptionPer1M: tokens ? round(subscription / (tokens / 1_000_000)) : null };
   }).sort((a, b) => a.month.localeCompare(b.month));
+  const sessions = sessionDrivers(records);
   return {
     generatedAt: normalized.generatedAt,
     workspaceRoot: normalized.workspaceRoot,
@@ -157,7 +158,8 @@ export function summarize(normalized, daily, subscriptions, merge = null) {
     monthly,
     daily,
     subscriptions,
-    topDrivers: sessionDrivers(records).slice(0, 12),
+    sessionDrivers: sessions,
+    topDrivers: sessions.slice(0, 12),
     topMessageDrivers: records.slice().sort(compareTopDrivers).slice(0, 12),
     trustIssues: trustIssues(records).slice(0, 50),
   };
@@ -218,10 +220,18 @@ function sessionDrivers(records) {
     const key = `${record.sourceKey || 'unknown-machine'}:${record.source || 'unknown'}:${record.sessionId || record.sessionRef || 'unknown'}`;
     // Linkability is decided per row, so a session rollup must keep the
     // provenance of the records it folded rather than losing it to the sum.
-    const current = bySession.get(key) || { source: record.source, sourceKey: record.sourceKey, workspaceId: record.workspaceId, sessionId: record.sessionId, sessionRef: record.sessionRef, sessionBrowserPath: record.sessionBrowserPath, date: record.date, model: record.model, modelLabel: record.modelLabel, totalTokens: 0, recordedCost: 0, estimatedCost: 0, recordCount: 0, confidence: record.confidence };
+    const current = bySession.get(key) || { source: record.source, sourceKey: record.sourceKey, workspaceId: record.workspaceId, sessionId: record.sessionId, sessionRef: record.sessionRef, sessionBrowserPath: record.sessionBrowserPath, sessionTopicId: record.sessionTopicId, date: record.date, model: record.model, modelLabel: record.modelLabel, totalTokens: 0, recordedCost: 0, estimatedCost: 0, recordedCostRecords: 0, estimatedCostRecords: 0, unknownCostRecords: 0, costExcludedRecords: 0, recordCount: 0, confidence: record.confidence };
     current.totalTokens += Number(record.totalTokens) || 0;
-    current.recordedCost += Number(record.recordedCost) || 0;
-    current.estimatedCost += Number(record.estimatedCost) || 0;
+    if (record.recordedCost != null) {
+      current.recordedCost += Number(record.recordedCost) || 0;
+      current.recordedCostRecords += 1;
+    }
+    if (record.estimatedCost != null) {
+      current.estimatedCost += Number(record.estimatedCost) || 0;
+      current.estimatedCostRecords += 1;
+    }
+    if (isUnknownCost(record)) current.unknownCostRecords += 1;
+    if (record.costExcluded) current.costExcludedRecords += 1;
     current.recordCount += 1;
     current.date = [current.date, record.date].filter(Boolean).sort()[0] || null;
     current.modelLabel ||= record.modelLabel;
@@ -230,7 +240,11 @@ function sessionDrivers(records) {
     bySession.set(key, current);
   }
   return [...bySession.values()]
-    .map((driver) => ({ ...driver, recordedCost: driver.recordedCost || null, estimatedCost: driver.estimatedCost || null }))
+    .map((driver) => ({
+      ...driver,
+      recordedCost: driver.recordedCostRecords ? round(driver.recordedCost) : null,
+      estimatedCost: driver.estimatedCostRecords ? round(driver.estimatedCost) : null,
+    }))
     .sort(compareTopDrivers);
 }
 

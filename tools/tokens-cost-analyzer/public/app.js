@@ -13,6 +13,7 @@ import { persistUsageFilters, restoreUsageFilters } from './usage-filter-continu
 import { refreshStatus, reportRequestUrl, startAutomaticRefresh, statusRequestUrl } from './refresh.js';
 import { createSourceStatusPoller } from './source-status.js';
 import { workspaceFilterForTool } from '/shared/browser/workspace-tools.js';
+import { sessionSearchResults } from './session-search.js';
 
 const AUTO_REFRESH_MS = 10 * 60 * 1000;
 // The shared machine/workspace cohort lives outside the DOM because the report
@@ -30,6 +31,7 @@ const state = {
   // breakdown's own controls it is held here: a reader who opened the
   // explanation must not have it shut on them by a background refresh.
   footerNoteOpen: false,
+  sessionQuery: '',
 };
 const dailyUsageHeatmap = createDailyUsageHeatmap({ showYearSwitcher: true });
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -44,6 +46,11 @@ document.addEventListener('click', (event) => {
   // The selection is scoped by workspace root, so a cross-workspace link
   // must store it under the *target* root or the session opens in the wrong one.
   storeSessionBrowserSelection(link.dataset.sessionBrowserPath, link.dataset.sessionTopicId, { workspaceRoot: link.dataset.workspaceRoot || state.data?.workspaceRoot });
+});
+document.addEventListener('input', (event) => {
+  if (event.target.id !== 'session-search') return;
+  state.sessionQuery = event.target.value;
+  renderSessionSearch(state.data?.sessionDrivers || [], reportEl);
 });
 const commitReport = createMorphCommit({
   root: reportEl,
@@ -120,6 +127,7 @@ function render(data, root = document) {
   renderMonthly(data.monthly || [], data.subscriptions?.currency || 'EUR', root);
   renderFilteredUsage(data, root);
   renderBars('#subscription-chart', (data.subscriptions?.byService || []).slice(0, 8).map((r) => ({ key: r.service, amount: r.amount })), 'amount', (row) => money(row.amount, data.subscriptions?.currency || 'EUR'), root);
+  renderSessionSearch(data.sessionDrivers || [], root);
   renderDrivers('#drivers', data.topDrivers || [], root);
   renderDrivers('#message-drivers', data.topMessageDrivers || [], root);
   renderTrustInspector(data.trustIssues || [], root);
@@ -557,6 +565,30 @@ function renderTrustInspector(issues, root) {
     const reasons = (issue.warnings || []).map((warning) => `<span class="pill warn">${escapeHtml(warning)}</span>`).join('');
     const details = `<div class="inspector-main"><strong title="${escapeHtml(title)}">${escapeHtml(title)}</strong><small>${escapeHtml(issue.sessionRef || issue.sessionId || '')}${issue.messageId ? ` · message ${escapeHtml(issue.messageId)}` : ''}</small></div><div class="pills">${provenanceMarker(issue)}<span class="pill">${formatTokens(issue.totalTokens || 0)}</span>${reasons}<span class="pill">alias ${escapeHtml(issue.model || 'unknown')}</span></div>`;
     return link ? `<a class="inspector-row" ${link}>${details}</a>` : `<article class="inspector-row">${details}</article>`;
+  }).join('');
+}
+
+function renderSessionSearch(sessions, root) {
+  const input = $('#session-search', root);
+  const results = $('#session-search-results', root);
+  if (!input || !results) return;
+  input.value = state.sessionQuery;
+  const query = state.sessionQuery.trim();
+  if (!query) {
+    results.innerHTML = '';
+    return;
+  }
+  const matches = sessionSearchResults(sessions, query, sessionLinkAttributes);
+  if (!matches.length) {
+    results.innerHTML = '<p class="status">No matching sessions.</p>';
+    return;
+  }
+  results.innerHTML = matches.map(({ session, estimate, link }) => {
+    const identity = session.sessionId || session.sessionRef || 'unknown-session';
+    const estimateLabel = estimate.kind === 'unavailable' ? 'estimated unavailable' : `estimated ${money(estimate.value, 'USD')}`;
+    const coverage = estimate.kind === 'partial' ? `<span class="pill warn">partial · ${estimate.unpriced + estimate.excluded} unpriced/excluded</span>` : '';
+    const body = `<div class="driver-top"><span>${escapeHtml(session.date || 'unknown')}</span><span>${escapeHtml(session.source || '')}</span></div><strong title="${escapeHtml(identity)}">${escapeHtml(identity)}</strong><small class="session-search-model">${escapeHtml(session.modelLabel || session.model || 'unknown-model')}</small><div class="pills">${provenanceMarker(session)}<span class="pill">${formatTokens(session.totalTokens || 0)}</span><span class="pill ${estimate.kind === 'unavailable' ? 'warn' : ''}">${escapeHtml(estimateLabel)}</span>${coverage}<span class="pill">${session.recordCount || 0} records</span></div>`;
+    return link ? `<a class="driver driver-link" ${link} title="Open in Session Browser">${body}</a>` : `<article class="driver">${body}</article>`;
   }).join('');
 }
 

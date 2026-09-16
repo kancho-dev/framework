@@ -14,6 +14,7 @@ import { workspaceFilterForTool } from '/shared/browser/workspace-tools.js';
 import { sessionStatusView } from './session-status.js';
 import { readerSkeleton } from './reader-skeleton.js';
 import { matchingTags, matchesTagFilter, syncTagFilterControl, validTagFilter } from './tag-filter.js';
+import { bindCopySessionId, sessionIdControl } from './session-id.js';
 
 const sessionBrowserWorkspaceFilter = workspaceFilterForTool('session-browser');
 const state = { sessions: [], selectedPath: null, selectedTopicId: null, selectedDetail: null, browseMode: true, sourceFilter: 'all', machineFilter: 'all', cwdFilter: 'all', sortMode: 'updated-desc', bookmarkFilter: false, savedTopicSessionFilter: false, tagFilter: 'all', savedTopicsFilter: false, sourceErrors: [], unmappedSessions: [], archivesLoading: false, metadataError: null };
@@ -43,6 +44,7 @@ const els = {
   readerRelations: document.querySelector('#reader-relations'),
   readerMeta: document.querySelector('#reader-meta'),
   showTools: document.querySelector('#show-tools'),
+  copySessionId: document.querySelector('#copy-session-id'),
   copyRestore: document.querySelector('#copy-restore'),
   bookmarkSelected: document.querySelector('#bookmark-selected'),
   metadataProvenance: document.querySelector('#metadata-provenance'),
@@ -432,6 +434,9 @@ function restoreCodeBlockScrollPositions(positions) {
 function renderSelectedDetail({ scrollTopic = true } = {}) {
   const detail = state.selectedDetail;
   if (!detail) return;
+  const sessionId = sessionIdControl(detail);
+  els.copySessionId.classList.toggle('hidden', sessionId.hidden);
+  els.copySessionId.title = sessionId.title;
   const command = restoreCommand(detail);
   els.copyRestore.classList.toggle('hidden', !command);
   els.copyRestore.title = command ? `Copy command: ${command}` : '';
@@ -810,6 +815,11 @@ els.tagEditor.addEventListener('click', async (event) => {
   const button = event.target.closest('.remove-tag');
   if (!button || !state.selectedDetail) return;
   await saveMetadata(state.selectedDetail.path, { tags: sessionTags(state.selectedDetail).filter((tag) => tag !== button.dataset.tag) });
+});
+bindCopySessionId({
+  button: els.copySessionId,
+  getDetail: () => state.selectedDetail,
+  copy: (id) => copyAndFlash(id, els.copySessionId),
 });
 els.copyRestore.addEventListener('click', async () => {
   const command = state.selectedDetail ? restoreCommand(state.selectedDetail) : '';
