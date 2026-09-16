@@ -184,9 +184,13 @@ async function inventoryTaskFiles(taskDir) {
 async function selectedTaskDir(ctx, key) {
   const match = String(key || '').match(/^([a-zA-Z0-9._-]+)\/([a-zA-Z0-9._-]+)$/);
   if (!match || ['.', '..'].includes(match[1]) || ['.', '..'].includes(match[2])) throw Object.assign(new Error('Unknown task'), { statusCode: 404 });
-  const expected = resolve(ctx.workspaceRoot, 'projects', match[1], 'work', match[2]);
-  const actual = await realpath(expected).catch(() => null);
-  if (!actual || actual !== expected || !(await exists(join(expected, 'TASK.md')))) throw Object.assign(new Error('Unknown task'), { statusCode: 404 });
+  const workRoot = resolve(ctx.workspaceRoot, 'projects', match[1], 'work');
+  const expected = resolve(workRoot, match[2]);
+  const [actual, realWorkRoot] = await Promise.all([
+    realpath(expected).catch(() => null),
+    realpath(workRoot).catch(() => null),
+  ]);
+  if (!actual || !realWorkRoot || actual !== resolve(realWorkRoot, match[2]) || !(await exists(join(expected, 'TASK.md')))) throw Object.assign(new Error('Unknown task'), { statusCode: 404 });
   return expected;
 }
 

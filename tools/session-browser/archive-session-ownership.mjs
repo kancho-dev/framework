@@ -87,8 +87,7 @@ async function piSession(machine, parsed) {
   try {
     const [realFile, realRoot] = await Promise.all([realpath(file), realpath(archiveRoot)]);
     if (!isUnderRoot(realFile, realRoot)) return [];
-    file = realFile;
-    const entries = parseJsonl(await readFile(file, 'utf8'));
+    const entries = parseJsonl(await readFile(realFile, 'utf8'));
     const header = entries.find((entry) => entry?.type === 'session');
     return header ? [{ id: header.id || basename(file, '.jsonl'), cwd: header.cwd || '', file }] : [];
   } catch (error) {

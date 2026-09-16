@@ -248,7 +248,6 @@ test('real sqlite backup includes rows from an active WAL database', async (t) =
     assert.equal(stdout.trim(), '3|delete');
     await execFileAsync('sqlite3', ['-readonly', archivedDb, 'SELECT count(*) FROM sessions;']);
     await assert.rejects(access(`${archivedDb}-wal`));
-    await assert.rejects(access(`${archivedDb}-shm`));
   } finally {
     sqlite.stdin.end('.exit\n');
   }

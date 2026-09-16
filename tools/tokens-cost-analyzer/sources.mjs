@@ -22,6 +22,23 @@ const MINUTE_MS = 60_000;
 const sourceFlights = new Map();
 const sourceInitializations = new Map();
 const sourceSnapshots = new Map();
+const sourceCacheWrites = new Map();
+
+// Lifecycle callers may drain persistence without waiting on intentionally slow
+// or unreachable detached transports.
+export async function settleSourceCacheWrites(outputDir) {
+  const prefix = `${join(outputDir, CACHE_DIRNAME)}\0`;
+  for (let idleTurns = 0; idleTurns < 2;) {
+    await new Promise((resolveTurn) => setImmediate(resolveTurn));
+    const writes = [...sourceCacheWrites].filter(([key]) => key.startsWith(prefix)).map(([, write]) => write);
+    if (!writes.length) {
+      idleTurns += 1;
+      continue;
+    }
+    idleTurns = 0;
+    await Promise.allSettled(writes);
+  }
+}
 
 // Cache fallback is limited to transport failures. A report that arrives and
 // fails validation is a source actively serving broken data, so it is excluded
@@ -213,7 +230,13 @@ async function refreshSnapshot(key, source, index, context) {
   sourceSnapshots.set(key, next);
   // Only a snapshot with a report is worth persisting; an attempt-only one holds
   // the cadence for this process and is re-established cheaply after a restart.
-  await writeCache(context.cacheDir, source.id, next);
+  const cacheWrite = writeCache(context.cacheDir, source.id, next);
+  sourceCacheWrites.set(key, cacheWrite);
+  try {
+    await cacheWrite;
+  } finally {
+    if (sourceCacheWrites.get(key) === cacheWrite) sourceCacheWrites.delete(key);
+  }
   return next;
 }
 

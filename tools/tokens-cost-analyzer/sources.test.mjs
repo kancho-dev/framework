@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SCHEMA, SCHEMA_VERSION } from './report-contract.mjs';
-import { CACHE_DIRNAME, loadExternalSources } from './sources.mjs';
+import { CACHE_DIRNAME, loadExternalSources, settleSourceCacheWrites } from './sources.mjs';
 import { mergeReports } from './merge.mjs';
 import { sourceTone } from './public/provenance.js';
 import { fetchSource } from './source-fetch.mjs';
@@ -49,7 +49,10 @@ function report({ machineId = 'laptop', generatedAt = '2026-08-06T11:00:00.000Z'
 
 async function outDir(t) {
   const dir = await mkdtemp(join(tmpdir(), 'tokens-sources-load-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(async () => {
+    await settleSourceCacheWrites(dir);
+    await rm(dir, { recursive: true, force: true });
+  });
   return dir;
 }
 
