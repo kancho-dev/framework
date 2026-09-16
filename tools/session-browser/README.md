@@ -54,7 +54,7 @@ No npm install is needed for the current dependency-free tool.
 | --- | --- |
 | `PORT` | HTTP port. Default: `8787`. |
 | `WORKSPACE_ROOT` | Workspace to show sessions for. Default: nearest parent containing `AGENTS.md`, otherwise current directory. |
-| `SESSION_SOURCES` | Comma-separated sources. Default: `pi,opencode,codex,claude-code`. Use a single value such as `pi`, `opencode`, `codex`, or `claude-code` to isolate one source. |
+| `SESSION_SOURCES` | Comma-separated live local sources. Default: `pi,opencode,codex,claude-code`. Use a single value such as `pi`, `opencode`, `codex`, or `claude-code` to avoid probing other live stores. Configured archives always expose every supported source root they declare, independently of this setting. |
 | `PI_SESSION_ROOT` | Pi JSONL session root. |
 | `SESSION_ROOT` | Backward-compatible alias for `PI_SESSION_ROOT`. |
 | `OPENCODE_DB` | Exact OpenCode SQLite database path. |
@@ -225,7 +225,7 @@ Standalone Session Browser keeps its backward-compatible workspace-local machine
 .tools-config/session-browser/machines.json
 ```
 
-That version-1 file combines immutable machine inventory (`id`, `roots`, optional `artifacts` and `originalRoots`) with the workspace's `pathMap`. Relative archive roots resolve against the machine-config directory. Mapping `from` paths must be absolute; `to` paths resolve inside the current workspace. Archive sources are read-only and session keys use `<source>@<machineId>:<ref>`.
+That version-1 file combines immutable machine inventory (`id`, `roots`, optional `artifacts` and `originalRoots`) with the workspace's `pathMap`. Relative archive roots resolve against the machine-config directory. Mapping `from` paths must be absolute; `to` paths resolve inside the current workspace. Archive sources are read-only and session keys use `<source>@<machineId>:<ref>`. Every supported root declared by an archive is loaded; `SESSION_SOURCES` filters live local probing only and never hides archived sessions.
 
 Tool Orchestrator can instead reuse one physical archive and inventory across several workspaces. It supplies one shared manifest plus each workspace's explicit bindings to separate Session Browser handlers. In shared mode:
 

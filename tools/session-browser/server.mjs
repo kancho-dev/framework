@@ -1436,7 +1436,7 @@ async function scanLiveSources(ctx) {
 
 function legacyScanEntries(ctx, legacyState) {
   return Object.values(legacyState.machines).flatMap((machine) => Object.keys(machine.roots).flatMap((source) => {
-    if (!LIST_BY_SOURCE[source] || !sourceEnabled(source)) return [];
+    if (!LIST_BY_SOURCE[source]) return [];
     const key = `${source}@${machine.id}`;
     return [{
       key,

@@ -36,7 +36,7 @@ await writeFile(join(roots.codex, `rollout-${codexId}.jsonl`), jsonl([
 ]));
 const claudeId = 'claude-session';
 await writeFile(join(roots['claude-code'], `${claudeId}.jsonl`), jsonl([
-  { type: 'user', sessionId: claudeId, cwd: oldCwd, timestamp: '2026-01-01T00:00:00.000Z', message: { role: 'user', content: 'claude prompt' } },
+  { type: 'user', sessionId: claudeId, cwd: oldCwd, timestamp: '2026-02-01T00:00:00.000Z', message: { role: 'user', content: 'claude prompt' } },
 ]));
 const titleOnlyClaudeId = 'title-only-claude-session';
 const titleOnlyClaudeCwd = `${oldCwd}/framework`;
@@ -81,7 +81,8 @@ await writeFile(configPath, JSON.stringify({
 
 await mkdir(join(liveRoot, 'codex-home', 'sessions'), { recursive: true });
 await mkdir(join(liveRoot, 'claude-home', 'projects'), { recursive: true });
-process.env.SESSION_SOURCES = 'pi,opencode,codex,claude-code';
+// Live selection must not filter sources preserved in the configured archive.
+process.env.SESSION_SOURCES = 'pi';
 process.env.SESSION_ROOT = liveRoot;
 process.env.CODEX_HOME = join(liveRoot, 'codex-home');
 process.env.CLAUDE_HOME = join(liveRoot, 'claude-home');
@@ -161,6 +162,9 @@ test('legacy scans merge all configured sources and count unmapped sessions', as
     assert.ok(body.sessions.every(({ machineId }) => machineId === 'old'));
     assert.deepEqual(body.unmappedSessions, [{ machineId: 'old', label: 'Old machine', count: 1 }]);
     assert.deepEqual(body.sourceErrors, []);
+
+    const summary = await (await fetch(`http://127.0.0.1:${server.address().port}/api/summary`)).json();
+    assert.equal(summary.latestUpdatedSession.source, 'claude-code', 'summary includes archived sources outside the live selection');
   });
 });
 
