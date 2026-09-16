@@ -203,6 +203,7 @@ test('a row pointing at nothing addressable stays inert even when capable', () =
 
 test('a cross-workspace link is built once, with the target workspace on the href', () => {
   const context = { machineId: 'workstation', workspaces: [{ id: 'client-x', root: '/home/u/client' }], workspaceRoot: '/home/u/fw', cockpitWorkspaces: cockpit };
+  assert.deepEqual(linkTarget(record({ workspaceId: 'client-x' }), context), { root: '/home/u/client', workspaceId: 'ws-client' });
   assert.deepEqual(sessionLinkFor(record({ workspaceId: 'client-x' }), context, () => '../sessions/'), { href: '../sessions/?workspace=ws-client', root: '/home/u/client' });
   assert.deepEqual(
     sessionLinkFor(record({ workspaceId: 'client-x' }), context, () => '/tools/sessions/?workspace=global'),
@@ -216,11 +217,6 @@ test('a scope the artifact used but local configuration does not resolve is anno
   assert.match(scopeMismatchWarning({ unresolvedWorkspaces: ['alice'] }), /Session links are unavailable for alice.*Re-run the analysis/);
   assert.equal(scopeMismatchWarning({ unresolvedWorkspaces: [] }), null);
   assert.equal(scopeMismatchWarning(undefined), null);
-});
-
-test('a cross-workspace link carries the target workspace, not the current one', () => {
-  const context = { machineId: 'workstation', workspaces: [{ id: 'client-x', root: '/home/u/client' }], workspaceRoot: '/home/u/fw', cockpitWorkspaces: cockpit };
-  assert.deepEqual(linkTarget(record({ workspaceId: 'client-x' }), context), { root: '/home/u/client', workspaceId: 'ws-client' });
 });
 
 test('provenance marks a row with its machine and workspace', () => {

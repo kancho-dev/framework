@@ -142,29 +142,26 @@ test('a single Claude read backs both windows, so they fail together on one fail
   assert.deepEqual([summary.providers[1].reason, summary.providers[3].reason], ['claude-token-expired', 'claude-token-expired']);
 });
 
-test('reduces unknown failures to a coarse reason without leaking provider detail', async () => {
-  const summary = await subscriptionLimits({
-    readCodex: async () => { throw new Error('Bearer sk-secret-token leaked in message'); },
-    readClaude: async () => { throw new Error('claude-no-token'); },
-    now: () => new Date(ASOF),
-  });
-  const serialized = JSON.stringify(summary);
-  assert.equal(summary.providers[0].reason, 'unreadable');
-  assert.equal(summary.providers[2].reason, 'unreadable');
-  assert.equal(summary.providers[1].reason, 'claude-no-token');
-  assert.equal(summary.providers[3].reason, 'claude-no-token');
-  assert.ok(!serialized.includes('sk-secret-token'));
-  assert.ok(!serialized.includes('Bearer'));
-});
-
-test('reduces unknown Claude failures for every window without leaking provider detail', async () => {
-  const summary = await subscriptionLimits({
-    readCodex: async () => ({ rateLimits: {} }),
-    readClaude: async () => { throw new Error('Bearer sk-secret-token leaked in message'); },
-    now: () => new Date(ASOF),
-  });
-  assert.deepEqual([summary.providers[1].reason, summary.providers[3].reason], ['unreadable', 'unreadable']);
-  assert.ok(!JSON.stringify(summary).includes('sk-secret-token'));
+test('reduces unknown provider failures to coarse reasons without leaking detail', async () => {
+  const cases = [
+    {
+      readCodex: async () => { throw new Error('Bearer sk-secret-token leaked in message'); },
+      readClaude: async () => { throw new Error('claude-no-token'); },
+      reasons: ['unreadable', 'claude-no-token', 'unreadable', 'claude-no-token'],
+    },
+    {
+      readCodex: async () => ({ rateLimits: {} }),
+      readClaude: async () => { throw new Error('Bearer sk-secret-token leaked in message'); },
+      reasons: ['no-weekly-window', 'unreadable', 'no-five-hour-window', 'unreadable'],
+    },
+  ];
+  for (const { readCodex, readClaude, reasons } of cases) {
+    const summary = await subscriptionLimits({ readCodex, readClaude, now: () => new Date(ASOF) });
+    assert.deepEqual(summary.providers.map((provider) => provider.reason), reasons);
+    const serialized = JSON.stringify(summary);
+    assert.ok(!serialized.includes('sk-secret-token'));
+    assert.ok(!serialized.includes('Bearer'));
+  }
 });
 
 test('stamps every provider with the same as-of time so staleness is comparable', async () => {

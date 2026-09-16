@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matchingTags, matchesTagFilter, syncTagFilterControl, validTagFilter } from './tag-filter.js';
 
-test('matchingTags narrows tags case-insensitively and sorts the choices', () => {
-  assert.deepEqual(matchingTags(['Release', 'needs-review', 'reviewed'], 'REVIEW'), ['needs-review', 'reviewed']);
-  assert.deepEqual(matchingTags(['release', 'needs-review', 'reviewed'], 'needs view'), ['needs-review']);
-});
-
-test('matchingTags returns all choices for empty input and none for no match', () => {
-  assert.deepEqual(matchingTags(['zeta', 'Alpha', 'Alpha'], ''), ['Alpha', 'zeta']);
-  assert.deepEqual(matchingTags(['Alpha'], 'missing'), []);
+test('matchingTags filters case-insensitively, sorts, deduplicates, and handles boundary queries', () => {
+  const cases = [
+    [['Release', 'needs-review', 'reviewed'], 'REVIEW', ['needs-review', 'reviewed']],
+    [['release', 'needs-review', 'reviewed'], 'needs view', ['needs-review']],
+    [['zeta', 'Alpha', 'Alpha'], '', ['Alpha', 'zeta']],
+    [['Alpha'], 'missing', []],
+  ];
+  for (const [tags, query, expected] of cases) assert.deepEqual(matchingTags(tags, query), expected);
 });
 
 test('selected and cleared tag filters retain existing filtering behavior', () => {

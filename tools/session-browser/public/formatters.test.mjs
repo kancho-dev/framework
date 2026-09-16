@@ -3,17 +3,20 @@ import assert from 'node:assert/strict';
 import { contextLoadLevel, contextLoadPercent, contextLoadPill, formatContextLoad } from './context-formatting.js';
 import { formatTokens, formatTotalTokensMillions } from './token-formatting.js';
 
-test('formats valid token totals in millions with stable precision', () => {
-  assert.equal(formatTotalTokensMillions(0), 'Total 0.00M');
-  assert.equal(formatTotalTokensMillions(500_000), 'Total 0.50M');
-  assert.equal(formatTotalTokensMillions(1_234_567), 'Total 1.23M');
-  assert.equal(formatTotalTokensMillions(12_345_678), 'Total 12.35M');
-});
-
-test('omits absent or invalid token totals', () => {
-  for (const value of [undefined, null, '', -1, Number.NaN, Number.POSITIVE_INFINITY]) {
-    assert.equal(formatTotalTokensMillions(value), '');
-  }
+test('formats valid token totals and omits invalid values', () => {
+  const cases = [
+    [0, 'Total 0.00M'],
+    [500_000, 'Total 0.50M'],
+    [1_234_567, 'Total 1.23M'],
+    [12_345_678, 'Total 12.35M'],
+    [undefined, ''],
+    [null, ''],
+    ['', ''],
+    [-1, ''],
+    [Number.NaN, ''],
+    [Number.POSITIVE_INFINITY, ''],
+  ];
+  for (const [value, expected] of cases) assert.equal(formatTotalTokensMillions(value), expected);
 });
 
 test('keeps the existing breakdown and appends a labeled total', () => {

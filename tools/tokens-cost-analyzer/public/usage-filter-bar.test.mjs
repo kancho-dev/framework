@@ -75,20 +75,30 @@ test('scope is stated once, by the model', () => {
   assert.equal(filterBarModel(options, selection()).affects, AFFECTS_COPY);
 });
 
-test('agent tool is a cohort facet like any other', () => {
-  const model = filterBarModel(options, selection(['machine-a'], [], ['pi']));
-  assert.equal(facet(model, 'source').label, 'Agent tools · 1');
-  assert.equal(model.count, 2, 'facets compose rather than replacing one another');
-  const chip = model.chips.find((entry) => entry.name === 'source');
-  assert.deepEqual([chip.value, chip.label, chip.remove], ['pi', 'pi', 'Remove agent tool filter pi']);
-});
-
-test('model is a cohort facet alongside the others', () => {
-  const model = filterBarModel(options, selection([], [], [], ['anthropic/claude-opus-5']));
-  assert.equal(facet(model, 'model').label, 'Models · 1');
-  const chip = model.chips.find((entry) => entry.name === 'model');
-  assert.equal(chip.remove, 'Remove model filter anthropic/claude-opus-5');
-  assert.equal(filterBarModel(options, selection(['machine-a'], [], ['pi'], ['anthropic/claude-opus-5'])).count, 3, 'every facet counts toward the collapsed trigger');
+test('agent tool and model are composable cohort facets', () => {
+  const cases = [
+    {
+      name: 'source',
+      model: filterBarModel(options, selection(['machine-a'], [], ['pi'])),
+      label: 'Agent tools · 1',
+      chip: ['pi', 'pi', 'Remove agent tool filter pi'],
+      count: 2,
+    },
+    {
+      name: 'model',
+      model: filterBarModel(options, selection([], [], [], ['anthropic/claude-opus-5'])),
+      label: 'Models · 1',
+      chip: ['anthropic/claude-opus-5', 'anthropic/claude-opus-5', 'Remove model filter anthropic/claude-opus-5'],
+      count: 1,
+    },
+  ];
+  for (const item of cases) {
+    assert.equal(facet(item.model, item.name).label, item.label);
+    const chip = item.model.chips.find((entry) => entry.name === item.name);
+    assert.deepEqual([chip.value, chip.label, chip.remove], item.chip);
+    assert.equal(item.model.count, item.count, 'selected facets contribute to the collapsed trigger');
+  }
+  assert.equal(filterBarModel(options, selection(['machine-a'], [], ['pi'], ['anthropic/claude-opus-5'])).count, 3, 'every facet composes rather than replacing another');
 });
 
 test('the bar is built from the same options the cohort filter uses', () => {

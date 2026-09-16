@@ -72,41 +72,33 @@ async function getJson(server, path) {
 
 const totalOf = (tokens) => tokens.total;
 
-test('session list counts duplicated message/part usage once', async (t) => {
+test('session list preserves duplicated, message-only, and part-only usage semantics', async (t) => {
   const server = await startServer();
   t.after(() => server.close());
   const data = await getJson(server, '/api/sessions');
   assert.deepEqual(data.sourceErrors, []);
-  const session = data.sessions.find((item) => item.id === 'ses_dup');
-  assert.equal(totalOf(session.tokens), 18333, 'explicit total counted once, not doubled');
-  assert.equal(session.tokens.input, 795);
-  assert.equal(session.tokens.cacheRead, 17408);
-  assert.deepEqual(session.contextLoad, { latest: 18321, preferredCeiling: 200000 });
+
+  const duplicatedSession = data.sessions.find((item) => item.id === 'ses_dup');
+  assert.equal(totalOf(duplicatedSession.tokens), 18333, 'explicit total counted once, not doubled');
+  assert.equal(duplicatedSession.tokens.input, 795);
+  assert.equal(duplicatedSession.tokens.cacheRead, 17408);
+  assert.deepEqual(duplicatedSession.contextLoad, { latest: 18321, preferredCeiling: 200000 });
+
+  const partialSession = data.sessions.find((item) => item.id === 'ses_partial');
+  assert.equal(totalOf(partialSession.tokens), 472, 'message-only 315 plus part-only 157');
+  assert.equal(partialSession.tokens.input, 150);
+  assert.deepEqual(partialSession.contextLoad, { latest: 155, preferredCeiling: 200000 }, 'uses the latest response rather than the lifetime sum');
 });
 
-test('session list keeps message-only and part-only usage', async (t) => {
+test('session detail preserves duplicated, message-only, and part-only usage semantics', async (t) => {
   const server = await startServer();
   t.after(() => server.close());
-  const data = await getJson(server, '/api/sessions');
-  const session = data.sessions.find((item) => item.id === 'ses_partial');
-  assert.equal(totalOf(session.tokens), 472, 'message-only 315 plus part-only 157');
-  assert.equal(session.tokens.input, 150);
-  assert.deepEqual(session.contextLoad, { latest: 155, preferredCeiling: 200000 }, 'uses the latest response rather than the lifetime sum');
-});
+  const duplicatedDetail = await getJson(server, `/api/session?ref=${encodeURIComponent('opencode:ses_dup')}`);
+  assert.equal(totalOf(duplicatedDetail.tokens), 18333);
+  assert.deepEqual(duplicatedDetail.tokens, { input: 795, output: 118, cacheRead: 17408, cacheWrite: 0, total: 18333 });
 
-test('session detail counts duplicated message/part usage once', async (t) => {
-  const server = await startServer();
-  t.after(() => server.close());
-  const detail = await getJson(server, `/api/session?ref=${encodeURIComponent('opencode:ses_dup')}`);
-  assert.equal(totalOf(detail.tokens), 18333);
-  assert.deepEqual(detail.tokens, { input: 795, output: 118, cacheRead: 17408, cacheWrite: 0, total: 18333 });
-});
-
-test('session detail keeps message-only and part-only usage', async (t) => {
-  const server = await startServer();
-  t.after(() => server.close());
-  const detail = await getJson(server, `/api/session?ref=${encodeURIComponent('opencode:ses_partial')}`);
-  assert.equal(totalOf(detail.tokens), 472);
+  const partialDetail = await getJson(server, `/api/session?ref=${encodeURIComponent('opencode:ses_partial')}`);
+  assert.equal(totalOf(partialDetail.tokens), 472);
 });
 
 test('list and detail totals agree for the same session', async (t) => {
