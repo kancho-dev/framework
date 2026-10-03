@@ -128,6 +128,7 @@ function render(data, root = document) {
   renderFilteredUsage(data, root);
   renderBars('#subscription-chart', (data.subscriptions?.byService || []).slice(0, 8).map((r) => ({ key: r.service, amount: r.amount })), 'amount', (row) => money(row.amount, data.subscriptions?.currency || 'EUR'), root);
   renderSessionSearch(data.sessionDrivers || [], root);
+  renderDrivers('#latest-sessions', (data.latestSessions || []).map((session) => ({ ...session, date: session.lastActivityAt?.slice(0, 10) || 'unknown' })), root);
   renderDrivers('#drivers', data.topDrivers || [], root);
   renderDrivers('#message-drivers', data.topMessageDrivers || [], root);
   renderTrustInspector(data.trustIssues || [], root);

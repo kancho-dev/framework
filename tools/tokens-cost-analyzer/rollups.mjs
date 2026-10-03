@@ -160,6 +160,7 @@ export function summarize(normalized, daily, subscriptions, merge = null) {
     subscriptions,
     sessionDrivers: sessions,
     topDrivers: sessions.slice(0, 12),
+    latestSessions: sessions.slice().sort((a, b) => (Date.parse(b.lastActivityAt) || 0) - (Date.parse(a.lastActivityAt) || 0)).slice(0, 12),
     topMessageDrivers: records.slice().sort(compareTopDrivers).slice(0, 12),
     trustIssues: trustIssues(records).slice(0, 50),
   };
@@ -221,6 +222,10 @@ function sessionDrivers(records) {
     // Linkability is decided per row, so a session rollup must keep the
     // provenance of the records it folded rather than losing it to the sum.
     const current = bySession.get(key) || { source: record.source, sourceKey: record.sourceKey, workspaceId: record.workspaceId, sessionId: record.sessionId, sessionRef: record.sessionRef, sessionBrowserPath: record.sessionBrowserPath, sessionTopicId: record.sessionTopicId, date: record.date, model: record.model, modelLabel: record.modelLabel, totalTokens: 0, recordedCost: 0, estimatedCost: 0, recordedCostRecords: 0, estimatedCostRecords: 0, unknownCostRecords: 0, costExcludedRecords: 0, recordCount: 0, confidence: record.confidence };
+    const activity = record.timestamp || record.date;
+    if (Number.isFinite(Date.parse(activity)) && (!current.lastActivityAt || Date.parse(activity) > Date.parse(current.lastActivityAt))) {
+      current.lastActivityAt = activity;
+    }
     current.totalTokens += Number(record.totalTokens) || 0;
     if (record.recordedCost != null) {
       current.recordedCost += Number(record.recordedCost) || 0;
