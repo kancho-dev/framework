@@ -22,6 +22,11 @@
 .filter-menu[open]>summary,.filter-menu>summary:hover{border-color:var(--accent)}
 .filter-count{color:var(--accent)}
 .filter-options{position:absolute;z-index:5;top:calc(100% + 4px);left:0;min-width:260px;max-height:280px;overflow:auto;display:grid;gap:2px;padding:8px;background:var(--panel-2);border:1px solid var(--border);border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.4)}
+.filter-search{display:flex;gap:4px;padding:2px 6px 6px}
+.filter-search input{min-width:0;width:100%;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 7px;font:inherit}
+.filter-search input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.filter-search input::-webkit-search-cancel-button{display:none}
+.filter-search button{padding:2px 7px}
 .filter-option{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:5px 6px;border-radius:8px;cursor:pointer}
 .filter-option:hover{background:rgba(156,220,254,.08)}
 .filter-option span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

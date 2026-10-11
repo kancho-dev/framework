@@ -14,6 +14,7 @@ import { refreshStatus, reportRequestUrl, startAutomaticRefresh, statusRequestUr
 import { createSourceStatusPoller } from './source-status.js';
 import { workspaceFilterForTool } from '/shared/browser/workspace-tools.js';
 import { sessionSearchResults } from './session-search.js';
+import { eligibleWorkspaces, matchingOptions, reconcileWorkspaces, updateFilterSection } from './usage-filter-search.js';
 
 const AUTO_REFRESH_MS = 10 * 60 * 1000;
 // The shared machine/workspace cohort lives outside the DOM because the report
@@ -23,6 +24,7 @@ const state = {
   data: null,
   usageFilters: { sources: new Set(), models: new Set(), machineIds: new Set(), workspaceKeys: new Set() },
   usageFilterScope: null,
+  filterQueries: { model: '', workspace: '' },
   // Bucket, grouping, and metric are the breakdown's own controls, not part of
   // the shared cohort: they change how this one panel composes the same records.
   // `offset` counts whole windows back from the latest one.
@@ -48,6 +50,12 @@ document.addEventListener('click', (event) => {
   storeSessionBrowserSelection(link.dataset.sessionBrowserPath, link.dataset.sessionTopicId, { workspaceRoot: link.dataset.workspaceRoot || state.data?.workspaceRoot });
 });
 document.addEventListener('input', (event) => {
+  const facet = event.target.dataset.filterSearch;
+  if (facet) {
+    state.filterQueries[facet] = event.target.value;
+    renderFilterOptions(state.filterBar);
+    return;
+  }
   if (event.target.id !== 'session-search') return;
   state.sessionQuery = event.target.value;
   renderSessionSearch(state.data?.sessionDrivers || [], reportEl);
@@ -207,8 +215,11 @@ function seriesColor(group, slots) {
  */
 function renderFilteredUsage(data, root) {
   const usage = data.usage || { cells: [], undatedTokens: 0, undatedRecords: 0 };
+  const options = usageFilterOptions(usage.cells);
+  if (reconcileWorkspaces(options.workspaces, state.usageFilters)) saveUsageFilterState();
+  options.workspaces = eligibleWorkspaces(options.workspaces, state.usageFilters.machineIds);
   const filters = selectedFilters();
-  const model = filterBarModel(usageFilterOptions(usage.cells), state.usageFilters);
+  const model = filterBarModel(options, state.usageFilters);
   renderFilterBar(model, root);
   // The heatmap's own summary statistics are derived from the rows it is given,
   // so the chart and the averages beside it describe the same cohort.
@@ -227,10 +238,13 @@ function renderFilterBar(model, root) {
   // sticky header, and only `#report` is rendered detached and morphed in.
   for (const facet of model.facets) {
     $(`#usage-filter-${facet.name}-trigger`).innerHTML = triggerContent(facet, model);
-    $(`#usage-filter-${facet.name}s`).innerHTML = optionListHtml(facet, model);
+    const container = $(`#usage-filter-${facet.name}s`);
+    if (!container.querySelector('[data-filter-section]')) container.innerHTML = optionListHtml(facet, model);
   }
   $('#usage-filter-all-trigger').innerHTML = triggerContent(model.combined, model);
-  $('#usage-filter-all').innerHTML = model.facets.map((facet) => optionListHtml(facet, model, true)).join('');
+  if (!$('#usage-filter-all').querySelector('[data-filter-section]')) $('#usage-filter-all').innerHTML = model.facets.map((facet) => optionListHtml(facet, model, true)).join('');
+  state.filterBar = model;
+  renderFilterOptions(model);
   $('#usage-filter-active-trigger').innerHTML = `<span>Filters · <span class="filter-count">${model.count}</span></span><i class="chevron" aria-hidden="true"></i><span class="sr-only"> active</span>`;
   $('#usage-filter-active').innerHTML = activeFilterHtml(model);
   $('#usage-filter-clear').disabled = !model.active;
@@ -251,8 +265,23 @@ function triggerContent(facet, model) {
 
 function optionListHtml(facet, model, withHeading = false) {
   const heading = `<div class="filter-options-head">${escapeHtml(withHeading ? facet.title : 'Select any')}<span title="${escapeHtml(model.affects)}">${escapeHtml(model.totalsLabel)}</span></div>`;
-  const rows = facet.options.map((option) => `<label class="filter-option${option.stale ? ' stale' : ''}"><input type="checkbox" data-breakdown-filter="${facet.name}" value="${escapeHtml(option.value)}"${option.checked ? ' checked' : ''}><span title="${escapeHtml(option.label)}">${escapeHtml(option.label)}</span><em>${option.stale ? 'not in report' : formatTokens(option.tokens)}</em></label>`).join('');
-  return heading + (rows || '<p class="status">No values.</p>');
+  const searchable = Object.hasOwn(state.filterQueries, facet.name);
+  const search = searchable ? `<div class="filter-search"><input type="search" data-filter-search="${facet.name}" aria-label="Search ${facet.title.toLowerCase()}" placeholder="Search ${facet.title.toLowerCase()}…"><button type="button" data-clear-search="${facet.name}" aria-label="Clear ${facet.singular} search">×</button></div>` : '';
+  return `<section data-filter-section="${facet.name}">${heading}${search}<div data-filter-rows></div></section>`;
+}
+
+function filterRowsHtml(facet) {
+  const options = matchingOptions(facet.options, state.filterQueries[facet.name] || '');
+  const rows = options.map((option) => `<label class="filter-option${option.stale ? ' stale' : ''}"><input type="checkbox" data-breakdown-filter="${facet.name}" value="${escapeHtml(option.value)}"${option.checked ? ' checked' : ''}><span title="${escapeHtml(option.label)}">${escapeHtml(option.label)}</span><em>${option.stale ? 'not in report' : formatTokens(option.tokens)}</em></label>`).join('');
+  return rows || `<p class="status">${Object.hasOwn(state.filterQueries, facet.name) ? `No matching ${facet.title.toLowerCase()}` : 'No values.'}</p>`;
+}
+
+function renderFilterOptions(model) {
+  for (const facet of model.facets) {
+    for (const section of document.querySelectorAll(`[data-filter-section="${facet.name}"]`)) {
+      updateFilterSection(section, { query: state.filterQueries[facet.name] || '', rows: filterRowsHtml(facet) });
+    }
+  }
 }
 
 function chipHtml(chip) {
@@ -483,6 +512,13 @@ document.addEventListener('change', (event) => {
 document.addEventListener('click', (event) => {
   popovers.outsideClick(event.target);
   if (!state.data) return;
+  const clearSearch = event.target.closest('[data-clear-search]');
+  if (clearSearch) {
+    state.filterQueries[clearSearch.dataset.clearSearch] = '';
+    renderFilterOptions(state.filterBar);
+    clearSearch.parentElement.querySelector('input').focus();
+    return;
+  }
   const chip = event.target.closest('[data-filter-chip]');
   if (chip) {
     facetSet(chip.dataset.filterChip).delete(chip.getAttribute('value'));
@@ -515,6 +551,7 @@ document.addEventListener('click', (event) => {
 const popovers = createFilterPopovers({
   menus: () => [...document.querySelectorAll('[data-facet-menu]')],
   focusTrigger: (menu) => menu.querySelector('summary')?.focus(),
+  focusSearch: (menu) => menu.querySelector('[data-filter-search]')?.focus({ preventScroll: true }),
 });
 // `toggle` does not bubble, so the one place to hear every menu is the capture
 // phase; a menu that just opened closes the others.

@@ -5,7 +5,7 @@
 // The rules live here, behind a `menus()` accessor, so they can be exercised
 // without a browser — the DOM wiring in `app.js` stays a one-liner per event.
 
-export function createFilterPopovers({ menus, focusTrigger = () => {} }) {
+export function createFilterPopovers({ menus, focusTrigger = () => {}, focusSearch = () => {} }) {
   const open = () => menus().filter((menu) => menu.open);
   const closeAll = () => {
     const closing = open();
@@ -22,6 +22,7 @@ export function createFilterPopovers({ menus, focusTrigger = () => {} }) {
         menu.open = false;
         closed = true;
       }
+      focusSearch(opened);
       return closed;
     },
 

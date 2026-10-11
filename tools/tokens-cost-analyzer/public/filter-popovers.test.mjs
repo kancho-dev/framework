@@ -23,6 +23,21 @@ test('opening one popover closes every other', () => {
   assert.equal(popovers.exclusive(menus[1]), false, 'nothing left to close is not a change');
 });
 
+test('opening a popover focuses its search while Escape still returns to its trigger', () => {
+  const opened = menu('model');
+  opened.open = true;
+  const focused = [];
+  const popovers = createFilterPopovers({
+    menus: () => [opened],
+    focusSearch: (m) => focused.push(`search:${m.name}`),
+    focusTrigger: (m) => focused.push(`trigger:${m.name}`),
+  });
+  popovers.exclusive(opened);
+  assert.deepEqual(focused, ['search:model']);
+  popovers.escape();
+  assert.deepEqual(focused, ['search:model', 'trigger:model']);
+});
+
 test('a click outside the filter controls dismisses an open popover', () => {
   const { menus, popovers } = controller(menu('machine', ['checkbox']), menu('workspace'));
   menus[0].open = true;
