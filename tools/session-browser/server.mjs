@@ -311,6 +311,7 @@ function summarizeSession(path, fileStat, parsed, { trustFileTimes = true } = {}
     updatedAt,
     leafId,
     messageCount: messageEntries.length,
+    compactionCount: activeEntries.filter((entry) => entry?.type === 'compaction').length,
     userMessageCount: userEntries.length,
     assistantMessageCount: stats.assistantAnswerCount,
     assistantRawMessageCount: assistantEntries.length,

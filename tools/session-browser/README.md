@@ -349,7 +349,7 @@ The context pill shows the latest completed response's recorded `input + output 
 
 The detail view separately reports cumulative lifetime input, output, cache-read, cache-write, and combined total. Cached input contributes to current context even though its lifetime category remains separate for usage/cost interpretation.
 
-Compaction history is intentionally not inferred or displayed. The latest-context signal directly answers the tool's handoff question without adding adapter-specific compaction semantics.
+Explicit Pi compaction events appear inline in the transcript with a timestamp, expandable summary, and pre-compaction token count. Pi cards show a compact `C` chip next to the context pill when the current session branch contains recorded compaction events; the details header shows `Compacted · N`, counting only those active-branch events (not abandoned branches). The latest-context pill does not infer compaction history from token changes. Neither the events nor the indicators distinguish automatic from manual compaction; other sources have no compaction indicator.
 
 OpenCode stores the same per-response usage twice — on the assistant `message` row and on that message's `step-finish` `part` rows — so a message's parts are counted only when the message row records no usage of its own. A response's explicit `tokens.total` is authoritative (it also covers `tokens.reasoning`); otherwise the total is derived from `input + output + reasoning + cache.read + cache.write`. Tokens / Cost Analyzer applies the same lifetime-total rule from the shared `tools/shared-web/opencode-usage.mjs` module.
 

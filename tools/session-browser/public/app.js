@@ -5,6 +5,7 @@ import { fetchSessionDetail, fetchSessions, putMetadata, resetMetadataOverride }
 import { ARCHIVE_POLL_DELAY_MS, shouldPollArchives } from './archive-polling.js';
 import { archivalNote, archivalProvenanceText, machineFilterOptions, matchesMachineFilter, originTooltip, relationTooltip } from './archival-ui.js';
 import { formatToolTitle } from '/shared/browser/format.js';
+import { compactionChip } from './compaction-chip.js';
 import { sessionBrowserScope } from '/shared/browser/session-links.js';
 import { clearStaleRequestedSelection, nearestScrollTop, requestedSelection, requestedTopic } from './selection.js';
 import { createRefreshCoordinator } from '/shared/refresh-coordinator.mjs';
@@ -315,7 +316,7 @@ function renderSessions() {
   els.sessions.innerHTML = sessions.map((session) => `
     <li>
       <button class="session-card ${session.path === state.selectedPath ? 'active' : ''} ${isBookmarked(session) ? 'bookmarked' : ''}" data-path="${escapeHtml(session.path)}">
-        <div class="card-top"><span class="card-badges">${isBookmarked(session) ? '<span class="bookmark-mark on">★</span>' : ''}<span class="badge">${escapeHtml(sourceLabel(session.source))}</span> ${contextLoadPill(session)}</span><span class="card-times"><span>Updated: ${escapeHtml(formatDate(session.updatedAt))}</span><span>Created: ${escapeHtml(formatDate(session.createdAt))}</span></span></div>
+        <div class="card-top"><span class="card-badges">${isBookmarked(session) ? '<span class="bookmark-mark on">★</span>' : ''}<span class="badge">${escapeHtml(sourceLabel(session.source))}</span> ${contextLoadPill(session)} ${compactionChip(session)}</span><span class="card-times"><span>Updated: ${escapeHtml(formatDate(session.updatedAt))}</span><span>Created: ${escapeHtml(formatDate(session.createdAt))}</span></span></div>
         ${archiveProvenanceLine(session)}
         ${originRow(session)}
         <div class="prompt">${escapeHtml(session.name || session.firstPrompt || '(no user prompt found)')}</div>
@@ -450,6 +451,7 @@ function renderSelectedDetail({ scrollTopic = true } = {}) {
   const primaryMeta = [
     `<span class="badge">${escapeHtml(sourceLabel(detail.source))}</span>`,
     contextLoadPill(detail),
+    compactionChip(detail, { details: true }),
     `<span><strong>Created:</strong> ${escapeHtml(formatDate(detail.createdAt))}</span>`,
     `<span><strong>Updated:</strong> ${escapeHtml(formatDate(detail.updatedAt))}</span>`,
   ];
@@ -696,7 +698,7 @@ async function selectSession(path, options = {}) {
   els.reader.classList.remove('hidden');
   const skeleton = readerSkeleton(state.sessions.find((session) => session.path === path));
   els.readerTitle.textContent = skeleton?.title || 'Loading…';
-  els.readerMeta.innerHTML = skeleton ? `<div class="meta-row primary"><span class="badge">${escapeHtml(sourceLabel(skeleton.source))}</span>${contextLoadPill(skeleton)}<span><strong>Updated:</strong> ${escapeHtml(formatDate(skeleton.updatedAt))}</span><span><strong>Messages:</strong> ${escapeHtml(skeleton.messageCount ?? 'unknown')}</span></div>` : '';
+  els.readerMeta.innerHTML = skeleton ? `<div class="meta-row primary"><span class="badge">${escapeHtml(sourceLabel(skeleton.source))}</span>${contextLoadPill(skeleton)}${compactionChip(skeleton, { details: true })}<span><strong>Updated:</strong> ${escapeHtml(formatDate(skeleton.updatedAt))}</span><span><strong>Messages:</strong> ${escapeHtml(skeleton.messageCount ?? 'unknown')}</span></div>` : '';
   els.readerRelations.innerHTML = '';
   els.readerRelations.classList.add('hidden');
   els.messages.innerHTML = '';

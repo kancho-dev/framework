@@ -71,6 +71,29 @@ test('Pi detail reports latest active-branch context', async (t) => {
   assert.deepEqual(detail.contextLoad, { latest: 50000, preferredCeiling: 200000 });
 });
 
+test('Pi list and detail count recorded compactions only on the active branch and refresh after append', async (t) => {
+  const server = await startServer();
+  t.after(() => server.close());
+  const path = join(sessionRoot, 'compaction-count.jsonl');
+  t.after(() => rm(path, { force: true }));
+  await writeFile(path, jsonl([
+    { type: 'session', version: 3, id: 'PI-COUNT', cwd: workspaceRoot },
+    { type: 'message', id: 'root', parentId: null, timestamp: '2026-01-01T00:00:01Z', message: { role: 'user', content: 'Synthetic compaction example' } },
+    { type: 'compaction', id: 'abandoned-compact', parentId: 'root', timestamp: '2026-01-01T00:00:02Z', summary: 'Abandoned summary', tokensBefore: 10000 },
+    { type: 'message', id: 'active', parentId: 'root', timestamp: '2026-01-01T00:00:03Z', message: { role: 'user', content: 'Active branch' } },
+  ]));
+  for (const count of [0, 1, 2]) {
+    if (count) await appendFile(path, jsonl([
+      { type: 'compaction', id: `compact-${count}`, parentId: count === 1 ? 'active' : 'compact-1', timestamp: `2026-01-01T00:00:0${count + 3}Z`, summary: 'Recorded summary', tokensBefore: 20000, ...(count === 2 ? { auto: true } : {}) },
+    ]));
+    const list = await getJson(server, '/api/sessions');
+    assert.equal(list.sessions.find((session) => session.id === 'PI-COUNT').compactionCount, count);
+    const detail = await getJson(server, `/api/session?ref=${encodeURIComponent(path)}`);
+    assert.equal(detail.compactionCount, count);
+    assert.equal(detail.activeEntries.filter((entry) => entry.type === 'compaction').length, count);
+  }
+});
+
 test('saved topics persist independently from the manual session bookmark', async (t) => {
   const metadataPath = join(workspaceRoot, 'saved-topics-metadata.json');
   const handler = createSessionBrowserHandler({ workspaceRoot, metadataPath });
