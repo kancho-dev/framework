@@ -23,20 +23,6 @@ export function searchSessions(sessions, query, limit = 50) {
 export function sessionSearchResults(sessions, query, linkFor, limit = 50) {
   return searchSessions(sessions, query, limit).map((session) => ({
     session,
-    estimate: estimatedCostState(session),
     link: linkFor(session),
   }));
-}
-
-export function estimatedCostState(session) {
-  const priced = Number(session?.estimatedCostRecords) || 0;
-  const unpriced = Number(session?.unknownCostRecords) || 0;
-  const excluded = Number(session?.costExcludedRecords) || 0;
-  if (!priced) return { kind: 'unavailable', unpriced, excluded };
-  return {
-    kind: unpriced || excluded ? 'partial' : 'complete',
-    value: Number(session.estimatedCost) || 0,
-    unpriced,
-    excluded,
-  };
 }

@@ -621,11 +621,11 @@ function renderSessionSearch(sessions, root) {
     results.innerHTML = '<p class="status">No matching sessions.</p>';
     return;
   }
-  results.innerHTML = matches.map(({ session, estimate, link }) => {
+  results.innerHTML = matches.map(({ session, link }) => {
     const identity = session.sessionId || session.sessionRef || 'unknown-session';
-    const estimateLabel = estimate.kind === 'unavailable' ? 'estimated unavailable' : `estimated ${money(estimate.value, 'USD')}`;
-    const coverage = estimate.kind === 'partial' ? `<span class="pill warn">partial · ${estimate.unpriced + estimate.excluded} unpriced/excluded</span>` : '';
-    const body = `<div class="driver-top"><span>${escapeHtml(session.date || 'unknown')}</span><span>${escapeHtml(session.source || '')}</span></div><strong title="${escapeHtml(identity)}">${escapeHtml(identity)}</strong><small class="session-search-model">${escapeHtml(session.modelLabel || session.model || 'unknown-model')}</small><div class="pills">${provenanceMarker(session)}<span class="pill">${formatTokens(session.totalTokens || 0)}</span><span class="pill ${estimate.kind === 'unavailable' ? 'warn' : ''}">${escapeHtml(estimateLabel)}</span>${coverage}<span class="pill">${session.recordCount || 0} records</span></div>`;
+    const unavailable = session.estimatedCost == null;
+    const estimateLabel = unavailable ? 'estimated unavailable' : `estimated ${money(session.estimatedCost, 'USD')}`;
+    const body = `<div class="driver-top"><span>${escapeHtml(session.date || 'unknown')}</span><span>${escapeHtml(session.source || '')}</span></div><strong title="${escapeHtml(identity)}">${escapeHtml(identity)}</strong><small class="session-search-model">${escapeHtml(session.modelLabel || session.model || 'unknown-model')}</small><div class="pills">${provenanceMarker(session)}<span class="pill">${formatTokens(session.totalTokens || 0)}</span><span class="pill ${unavailable ? 'warn' : ''}">${escapeHtml(estimateLabel)}</span><span class="pill">${session.recordCount || 0} records</span></div>`;
     return link ? `<a class="driver driver-link" ${link} title="Open in Session Browser">${body}</a>` : `<article class="driver">${body}</article>`;
   }).join('');
 }

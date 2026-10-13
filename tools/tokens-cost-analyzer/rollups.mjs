@@ -221,7 +221,7 @@ function sessionDrivers(records) {
     const key = `${record.sourceKey || 'unknown-machine'}:${record.source || 'unknown'}:${record.sessionId || record.sessionRef || 'unknown'}`;
     // Linkability is decided per row, so a session rollup must keep the
     // provenance of the records it folded rather than losing it to the sum.
-    const current = bySession.get(key) || { source: record.source, sourceKey: record.sourceKey, workspaceId: record.workspaceId, sessionId: record.sessionId, sessionRef: record.sessionRef, sessionBrowserPath: record.sessionBrowserPath, sessionTopicId: record.sessionTopicId, date: record.date, model: record.model, modelLabel: record.modelLabel, totalTokens: 0, recordedCost: 0, estimatedCost: 0, recordedCostRecords: 0, estimatedCostRecords: 0, unknownCostRecords: 0, costExcludedRecords: 0, recordCount: 0, confidence: record.confidence };
+    const current = bySession.get(key) || { source: record.source, sourceKey: record.sourceKey, workspaceId: record.workspaceId, sessionId: record.sessionId, sessionRef: record.sessionRef, sessionBrowserPath: record.sessionBrowserPath, sessionTopicId: record.sessionTopicId, date: record.date, model: record.model, modelLabel: record.modelLabel, totalTokens: 0, recordedCost: 0, estimatedCost: 0, recordedCostRecords: 0, estimatedCostRecords: 0, recordCount: 0, confidence: record.confidence };
     const activity = record.timestamp || record.date;
     if (Number.isFinite(Date.parse(activity)) && (!current.lastActivityAt || Date.parse(activity) > Date.parse(current.lastActivityAt))) {
       current.lastActivityAt = activity;
@@ -235,8 +235,6 @@ function sessionDrivers(records) {
       current.estimatedCost += Number(record.estimatedCost) || 0;
       current.estimatedCostRecords += 1;
     }
-    if (isUnknownCost(record)) current.unknownCostRecords += 1;
-    if (record.costExcluded) current.costExcludedRecords += 1;
     current.recordCount += 1;
     current.date = [current.date, record.date].filter(Boolean).sort()[0] || null;
     current.modelLabel ||= record.modelLabel;
