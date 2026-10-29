@@ -62,6 +62,20 @@
   box-shadow: 0 14px 36px rgba(0,0,0,.35);
 }
 .fw-select-menu.hidden { display: none; }
+.fw-select-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 8px;
+  color: var(--text, #e8eaf0);
+  background: var(--bg, #15161b);
+  border: 1px solid var(--border, #303849);
+  border-radius: 7px;
+}
+.fw-select-search:focus { outline: 1px solid var(--accent, #9cdcfe); }
 .fw-select-option {
   display: block;
   width: 100%;

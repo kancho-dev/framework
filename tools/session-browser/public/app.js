@@ -16,6 +16,7 @@ import { sessionStatusView } from './session-status.js';
 import { readerSkeleton } from './reader-skeleton.js';
 import { matchingTags, matchesTagFilter, syncTagFilterControl, validTagFilter } from './tag-filter.js';
 import { bindCopySessionId, sessionIdControl } from './session-id.js';
+import { matchingWorkspaceOptions, activateWorkspaceFilter } from './workspace-filter.js';
 
 const sessionBrowserWorkspaceFilter = workspaceFilterForTool('session-browser');
 const state = { sessions: [], selectedPath: null, selectedTopicId: null, selectedDetail: null, browseMode: true, sourceFilter: 'all', machineFilter: 'all', cwdFilter: 'all', sortMode: 'updated-desc', bookmarkFilter: false, savedTopicSessionFilter: false, tagFilter: 'all', savedTopicsFilter: false, sourceErrors: [], unmappedSessions: [], archivesLoading: false, metadataError: null };
@@ -101,7 +102,7 @@ function originPill(session) {
   if (relative === '.') return '';
   const label = relative ? `${workspaceName}/${relative}` : pathBasename(session.cwd);
   if (!label) return '';
-  return `<span class="origin-pill" title="${escapeHtml(originTooltip(session))}">${escapeHtml(label)}</span>`;
+  return `<button type="button" class="origin-pill" data-workspace="${escapeHtml(session.cwd)}" aria-label="Filter by workspace ${escapeHtml(label)}" title="${escapeHtml(originTooltip(session))}">${escapeHtml(label)}</button>`;
 }
 
 function originRow(session) {
@@ -315,7 +316,7 @@ function renderSessions() {
   const scrollTop = els.sessions.scrollTop;
   els.sessions.innerHTML = sessions.map((session) => `
     <li>
-      <button class="session-card ${session.path === state.selectedPath ? 'active' : ''} ${isBookmarked(session) ? 'bookmarked' : ''}" data-path="${escapeHtml(session.path)}">
+      <div role="button" tabindex="0" class="session-card ${session.path === state.selectedPath ? 'active' : ''} ${isBookmarked(session) ? 'bookmarked' : ''}" data-path="${escapeHtml(session.path)}">
         <div class="card-top"><span class="card-badges">${isBookmarked(session) ? '<span class="bookmark-mark on">★</span>' : ''}<span class="badge">${escapeHtml(sourceLabel(session.source))}</span> ${contextLoadPill(session)} ${compactionChip(session)}</span><span class="card-times"><span>Updated: ${escapeHtml(formatDate(session.updatedAt))}</span><span>Created: ${escapeHtml(formatDate(session.createdAt))}</span></span></div>
         ${archiveProvenanceLine(session)}
         ${originRow(session)}
@@ -324,7 +325,7 @@ function renderSessions() {
         ${session.metadata?.savedTopicCount ? `<div class="relation-line"><span class="saved-topic-count">${session.metadata.savedTopicCount} saved topic${session.metadata.savedTopicCount === 1 ? '' : 's'}</span></div>` : ''}
         ${renderTagPills(sessionTags(session))}
         <div class="token-bar ${contextLoadLevel(session)}"><span style="width: ${contextLoadPercent(session)}%"></span></div>
-      </button>
+      </div>
     </li>
   `).join('');
   els.sessions.scrollTop = scrollTop;
@@ -382,7 +383,7 @@ function renderMachineFilter() {
 }
 
 function renderCwdFilter() {
-  const cwds = Array.from(new Set(state.sessions.map((session) => session.cwd).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+  const cwds = [...new Set(state.sessions.map((session) => session.cwd).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const current = state.cwdFilter;
   els.cwdFilter.innerHTML = ['all', ...cwds].map((cwd) => `<option value="${escapeHtml(cwd)}">${escapeHtml(cwd === 'all' ? 'All work dirs' : shortPath(cwd, 88))}</option>`).join('');
   els.cwdFilter.value = cwds.includes(current) ? current : 'all';
@@ -778,6 +779,8 @@ els.clearFilters.addEventListener('click', () => {
   state.sourceFilter = 'all';
   state.machineFilter = 'all';
   state.cwdFilter = 'all';
+  workspacePicker?.resetSearch();
+  renderCwdFilter();
   state.tagFilter = 'all';
   state.sortMode = 'updated-desc';
   applyFilterControlValues();
@@ -835,7 +838,20 @@ els.jumpBottom.addEventListener('click', () => {
   const pane = document.querySelector('.reader-pane');
   pane.scrollTo({ top: pane.scrollHeight, behavior: 'smooth' });
 });
+els.sessions.addEventListener('keydown', (event) => {
+  if (event.target.matches('.session-card') && ['Enter', ' '].includes(event.key)) {
+    event.preventDefault();
+    event.target.click();
+  }
+});
 els.sessions.addEventListener('click', (event) => {
+  if (activateWorkspaceFilter(event, {
+    state, resetSearch: () => workspacePicker?.resetSearch(), disclosure: document.querySelector('.filter-options'),
+    render: renderCwdFilter, persist: persistFilterState, renderSessions,
+  })) {
+    els.cwdFilter.closest('.fw-select')?.querySelector('button')?.focus();
+    return;
+  }
   const tag = event.target.closest('.tag-pill');
   if (tag) {
     event.stopPropagation();
@@ -907,7 +923,11 @@ const tagFilterAutocomplete = window.FrameworkAutocomplete?.attach(els.tagFilter
   onSelect: ({ value }) => selectTagFilter(value),
 });
 els.tagFilter.addEventListener('focus', () => els.tagFilter.select());
-for (const select of [els.sourceFilter, els.machineFilter, els.cwdFilter, els.sortMode]) {
+const workspacePicker = window.FrameworkSelect?.attach(els.cwdFilter, {
+  maxVisible: 12, searchable: true, filterOptions: matchingWorkspaceOptions,
+  searchPlaceholder: 'Search work dirs', emptyMessage: 'No matching work dirs', clearValue: 'all',
+});
+for (const select of [els.sourceFilter, els.machineFilter, els.sortMode]) {
   window.FrameworkSelect?.attach(select, { maxVisible: 12 });
 }
 setBrowseMode(true);

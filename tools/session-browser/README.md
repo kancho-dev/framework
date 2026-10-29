@@ -198,9 +198,9 @@ Non-obvious constraints found by implementation — the things a change here is 
 - **Search**: filter by prompt, cwd, name, id, path, or tag.
 - **Curation filters**: use the gold-star **Bookmarked** and **Has saved topics** filters independently or together; combined filters use AND semantics.
 - **Tag filter**: show sessions with a selected manual tag; it sits with **Clear** below the curation filters and uses the shared capped-height listbox styling.
-- **More filters & sort**: expand only when needed for source, work-dir (`cwd`), and sort controls; opened dropdowns use the same shared slick listbox treatment as autocomplete suggestions.
+- **More filters & sort**: expand only when needed for source, work-dir (`cwd`), and sort controls; opened dropdowns use the same shared slick listbox treatment as autocomplete suggestions. Open the work-dir dropdown and type in its focused **Search work dirs** field to narrow options by displayed label, using the tag filter's case-insensitive term matching. Typing does not filter sessions or discard the applied workspace. Use Arrow keys and Enter or click to choose; **All work dirs** clears only the workspace filter. Clearing the dropdown search or reopening the dropdown restores all options; Escape closes it without changing selection.
 - **Clear**: reset search, filters, source, work-dir, and sort back to defaults.
-- **Origin pills**: cards for subdirectory sessions show a compact workspace-relative cwd label; hover for the full cwd. Workspace-root sessions omit the pill to reduce clutter.
+- **Origin pills**: cards for subdirectory sessions show a compact workspace-relative cwd label; hover for the full cwd. Click a pill (or focus it and press Enter/Space) to filter by that workspace without opening the session. This reveals **More filters & sort**, clears option-search text, and preserves other filters. Workspace-root sessions omit the pill to reduce clutter.
 - **Session tags**: click a tag pill on a card to filter by that tag.
 - **Auto 10s**: enabled by default; refreshes session list and selected detail.
 - **Deferred detail refresh**: selecting reader text pauses detail refresh and shows a sticky warning; choose **Refresh now** to clear the selection and apply the waiting refresh.

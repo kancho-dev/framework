@@ -5,6 +5,7 @@
 
   function attach(select, config = {}) {
     if (!select) return null;
+    if (config.searchable && typeof config.filterOptions !== 'function') throw new TypeError('Searchable select requires filterOptions');
     instances.get(select)?.destroy();
     const maxVisible = Number(config.maxVisible || 12);
     const minWidth = Number(config.minWidth || 0);
@@ -20,8 +21,22 @@
     const menuId = `fw-select-${nextId++}`;
     menu.id = menuId;
     menu.className = 'fw-select-menu hidden';
-    menu.setAttribute('role', 'listbox');
-    button.setAttribute('aria-controls', menuId);
+    const list = config.searchable ? document.createElement('div') : menu;
+    if (config.searchable) list.id = `${menuId}-list`;
+    list.setAttribute('role', 'listbox');
+    const search = config.searchable ? document.createElement('input') : null;
+    if (search) {
+      search.type = 'search';
+      search.className = 'fw-select-search';
+      search.placeholder = config.searchPlaceholder || 'Search options';
+      search.setAttribute('aria-label', search.placeholder);
+      search.setAttribute('role', 'combobox');
+      search.setAttribute('aria-autocomplete', 'list');
+      search.setAttribute('aria-controls', list.id);
+      search.autocomplete = 'off';
+      menu.append(search, list);
+    }
+    button.setAttribute('aria-controls', list.id);
     select.classList.add('fw-select-native');
     select.after(wrapper);
     wrapper.append(select, button);
@@ -30,7 +45,7 @@
     const observer = new MutationObserver(refresh);
     observer.observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ['selected', 'disabled', 'label', 'value'] });
 
-    const instance = { select, wrapper, button, menu, activeIndex: -1, options: [], refresh, destroy };
+    const instance = { select, wrapper, button, menu, activeIndex: -1, options: [], refresh, destroy, resetSearch, close };
     instances.set(select, instance);
 
     function readOptions() {
@@ -79,18 +94,25 @@
 
     function renderMenu({ preserveScroll = false } = {}) {
       const previousScrollTop = menu.scrollTop;
-      instance.options = readOptions();
+      const options = readOptions();
+      instance.options = search ? config.filterOptions(options, search.value) : options;
       const selectedIndex = instance.options.findIndex((option) => option.selected);
       if (instance.activeIndex < 0) instance.activeIndex = Math.max(0, selectedIndex);
       instance.activeIndex = Math.max(0, Math.min(instance.activeIndex, instance.options.length - 1));
       positionMenu();
-      menu.innerHTML = instance.options.map((option, index) => `
+      list.innerHTML = instance.options.map((option, index) => `
         <button id="${menuId}-option-${index}" type="button" role="option" aria-selected="${option.selected ? 'true' : 'false'}" class="fw-select-option${index === instance.activeIndex ? ' active' : ''}${option.selected ? ' selected' : ''}" data-index="${index}" ${option.disabled ? 'disabled' : ''} title="${escapeHtml(option.label)}">
           <span>${escapeHtml(option.label)}</span>
         </button>`).join('');
+      if (search && !instance.options.some((option) => option.value !== config.clearValue)) {
+        list.insertAdjacentHTML('beforeend', `<div role="status">${escapeHtml(config.emptyMessage || 'No matching options')}</div>`);
+      }
       menu.classList.remove('hidden');
       button.setAttribute('aria-expanded', 'true');
-      button.setAttribute('aria-activedescendant', `${menuId}-option-${instance.activeIndex}`);
+      const focusControl = search || button;
+      focusControl.setAttribute('aria-expanded', 'true');
+      if (instance.options.length) focusControl.setAttribute('aria-activedescendant', `${menuId}-option-${instance.activeIndex}`);
+      else focusControl.removeAttribute('aria-activedescendant');
       if (preserveScroll && previousScrollTop > 0) menu.scrollTop = previousScrollTop;
       else menu.querySelector('.fw-select-option.active')?.scrollIntoView({ block: 'nearest' });
       openInstance = instance;
@@ -99,14 +121,23 @@
     function open() {
       if (select.disabled) return;
       closeOpen(instance);
+      if (search) search.value = '';
       const selectedIndex = readOptions().findIndex((option) => option.selected);
       instance.activeIndex = Math.max(0, selectedIndex);
       renderMenu();
+      search?.focus();
+    }
+
+    function resetSearch() {
+      if (search) search.value = '';
+      close();
     }
 
     function close() {
       menu.classList.add('hidden');
-      menu.innerHTML = '';
+      list.innerHTML = '';
+      search?.setAttribute('aria-expanded', 'false');
+      search?.removeAttribute('aria-activedescendant');
       button.setAttribute('aria-expanded', 'false');
       button.removeAttribute('aria-activedescendant');
       if (openInstance === instance) openInstance = null;
@@ -119,6 +150,7 @@
       select.dispatchEvent(new Event('change', { bubbles: true }));
       syncButton();
       close();
+      if (search) button.focus();
     }
 
     function move(delta) {
@@ -146,10 +178,11 @@
       if (menu.classList.contains('hidden')) return;
       if (event.key === 'ArrowDown') { event.preventDefault(); move(1); }
       else if (event.key === 'ArrowUp') { event.preventDefault(); move(-1); }
-      else if (event.key === 'Home') { event.preventDefault(); instance.activeIndex = 0; renderMenu(); }
-      else if (event.key === 'End') { event.preventDefault(); instance.activeIndex = instance.options.length - 1; renderMenu(); }
-      else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); choose(instance.activeIndex); }
-      else if (event.key === 'Escape') { event.stopPropagation(); close(); }
+      else if (event.key === 'Home' && event.target !== search) { event.preventDefault(); instance.activeIndex = 0; renderMenu(); }
+      else if (event.key === 'End' && event.target !== search) { event.preventDefault(); instance.activeIndex = instance.options.length - 1; renderMenu(); }
+      else if (event.key === 'Enter' || (event.key === ' ' && event.target !== search)) { event.preventDefault(); choose(instance.activeIndex); }
+      else if (event.key === 'Escape') { event.stopPropagation(); close(); if (search) button.focus(); }
+      else if (event.key === 'Tab' && search) { close(); button.focus(); }
     }
 
     function onMenuClick(event) {
@@ -160,7 +193,14 @@
 
     button.addEventListener('click', () => (menu.classList.contains('hidden') ? open() : close()));
     button.addEventListener('keydown', onKeydown);
-    menu.addEventListener('mousedown', (event) => event.preventDefault());
+    search?.addEventListener('input', () => {
+      const filtered = config.filterOptions(readOptions(), search.value);
+      instance.activeIndex = Math.max(0, filtered.findIndex((option) => option.value !== config.clearValue));
+      renderMenu();
+    });
+    search?.addEventListener('keydown', onKeydown);
+    search?.setAttribute('aria-expanded', 'false');
+    menu.addEventListener('mousedown', (event) => { if (event.target !== search) event.preventDefault(); });
     menu.addEventListener('click', onMenuClick);
     select.addEventListener('change', syncButton);
     window.addEventListener('resize', onWindowChange);
@@ -185,21 +225,13 @@
   }
 
   function closeOpen(except) {
-    if (openInstance && openInstance !== except) openInstance.destroyed ? openInstance = null : openInstance.menu.classList.add('hidden');
-    if (openInstance && openInstance !== except) {
-      openInstance.button.setAttribute('aria-expanded', 'false');
-      openInstance.button.removeAttribute('aria-activedescendant');
-      openInstance = null;
-    }
+    if (openInstance && openInstance !== except) openInstance.close();
   }
 
   document.addEventListener('mousedown', (event) => {
     if (!openInstance) return;
     if (openInstance.wrapper.contains(event.target) || openInstance.menu.contains(event.target)) return;
-    openInstance.menu.classList.add('hidden');
-    openInstance.button.setAttribute('aria-expanded', 'false');
-    openInstance.button.removeAttribute('aria-activedescendant');
-    openInstance = null;
+    openInstance.close();
   });
 
   function escapeHtml(value) {
