@@ -16,6 +16,7 @@ import { formatSessionRef, isSourceRef, parseSessionRef, sessionKey } from './se
 import { emptyMetadata, METADATA_VERSION } from './metadata-schema.mjs';
 import { createEffectiveMetadataStore } from './effective-session-metadata.mjs';
 import { isUnderRoot } from './workspace-paths.mjs';
+import { createAntigravityAdapter, isAntigravityRef, isSafeAntigravityId } from './antigravity.mjs';
 
 const TOOL_DIR = dirname(fileURLToPath(import.meta.url));
 const PORT = parsePort(process.env.PORT || '8787');
@@ -26,7 +27,9 @@ const CODEX_HOME = resolve(process.env.CODEX_HOME || join(homedir(), '.codex'));
 const CODEX_SESSION_ROOT = resolve(process.env.CODEX_SESSION_ROOT || join(CODEX_HOME, 'sessions'));
 const CLAUDE_HOME = resolve(process.env.CLAUDE_HOME || join(homedir(), '.claude'));
 const CLAUDE_PROJECTS_ROOT = resolve(process.env.CLAUDE_PROJECTS_ROOT || join(CLAUDE_HOME, 'projects'));
-const ENABLED_SOURCES = new Set(String(process.env.SESSION_SOURCES || 'pi,opencode,codex,claude-code').split(',').map((source) => source.trim().toLowerCase()).filter(Boolean));
+const ANTIGRAVITY_HOME = resolve(process.env.ANTIGRAVITY_HOME || join(homedir(), '.gemini', 'antigravity'));
+const ANTIGRAVITY_CLI_HOME = resolve(process.env.ANTIGRAVITY_CLI_HOME || join(homedir(), '.gemini', 'antigravity-cli'));
+const ENABLED_SOURCES = new Set(String(process.env.SESSION_SOURCES || 'pi,opencode,codex,claude-code,antigravity').split(',').map((source) => source.trim().toLowerCase()).filter(Boolean));
 const PUBLIC_DIR = join(TOOL_DIR, 'public');
 const SHARED_WEB_DIR = join(TOOL_DIR, '..', 'shared-web');
 const DEFAULT_WORKSPACE_ROOT = resolve(process.env.WORKSPACE_ROOT || await findWorkspaceRoot(process.cwd()));
@@ -54,11 +57,12 @@ function parsePositiveInteger(value, name) {
   return number;
 }
 
-function safeSourceError(error) {
+function safeSourceError(error, source = '') {
   const message = safeError(error);
-  if (message.includes('sqlite3')) return 'sqlite3 unavailable or OpenCode database cannot be read';
+  const dbLabel = source === 'antigravity' ? 'Antigravity' : 'OpenCode';
+  if (message.includes('sqlite3')) return `sqlite3 unavailable or ${dbLabel} database cannot be read`;
   if (message.includes('ENOENT')) return 'source path cannot be read';
-  if (message.includes('no such table')) return 'unexpected OpenCode database schema';
+  if (message.includes('no such table')) return `unexpected ${dbLabel} database schema`;
   return message.split('\n')[0].slice(0, 220);
 }
 
@@ -67,7 +71,7 @@ function sourceEnabled(source) {
 }
 
 function sourceError(source, error) {
-  return { source, error: safeSourceError(error) };
+  return { source, error: safeSourceError(error, source) };
 }
 
 async function withTimeout(promise, label, timeoutMs) {
@@ -348,7 +352,14 @@ const SUMMARY_CACHES = {
   pi: createSummaryCache(),
   codex: createSummaryCache(),
   'claude-code': createSummaryCache(),
+  antigravity: createSummaryCache(),
 };
+const antigravityAdapter = createAntigravityAdapter({
+  appHome: ANTIGRAVITY_HOME,
+  cliHome: ANTIGRAVITY_CLI_HOME,
+  timeoutMs: SOURCE_TIMEOUT_MS,
+  summaryCache: SUMMARY_CACHES.antigravity,
+});
 const singleFlight = createSingleFlight();
 
 function sessionSummary({ entries, activeEntries, topicAnchors, ...summary }) {
@@ -1420,6 +1431,7 @@ const LIST_BY_SOURCE = {
   opencode: listOpenCodeSessions,
   codex: listCodexSessions,
   'claude-code': listClaudeCodeSessions,
+  antigravity: (ctx) => antigravityAdapter.listWithDiagnostics(ctx),
 };
 
 async function scanLiveSources(ctx) {
@@ -1429,8 +1441,17 @@ async function scanLiveSources(ctx) {
   const sourceErrors = [];
   for (const [index, result] of results.entries()) {
     const source = entries[index][0];
-    if (result.status === 'fulfilled') sessions.push(...result.value);
-    else sourceErrors.push(sourceError(source, result.reason));
+    if (result.status === 'fulfilled') {
+      const value = result.value;
+      if (Array.isArray(value)) {
+        sessions.push(...value);
+      } else {
+        sessions.push(...(value.sessions || []));
+        for (const warning of value.warnings || []) sourceErrors.push(sourceError(source, warning instanceof Error ? warning : new Error(String(warning))));
+      }
+    } else {
+      sourceErrors.push(sourceError(source, result.reason));
+    }
   }
   return { sessions, sourceErrors };
 }
@@ -1509,6 +1530,7 @@ async function isAllowedSessionPath(ctx, candidate) {
   if (isOpenCodeRef(candidate)) return true;
   if (isCodexRef(candidate)) return true;
   if (isClaudeCodeRef(candidate)) return true;
+  if (isAntigravityRef(candidate)) return sourceEnabled('antigravity') && isSafeAntigravityId(parsed?.value);
   const resolved = resolve(candidate);
   return isUnderRoot(resolved, PI_SESSION_ROOT);
 }
@@ -1559,7 +1581,9 @@ export function createSessionBrowserHandler({ basePath = '/', cockpit = null, wo
             ? await loadCodexSession(ctx, path)
             : isClaudeCodeRef(path)
               ? await loadClaudeCodeSession(ctx, path)
-              : withLegacyMachine(await loadSessionFile(parsedRef?.value || path, { trustFileTimes: !machine }), machine);
+              : isAntigravityRef(path)
+                ? await antigravityAdapter.load(ctx, path)
+                : withLegacyMachine(await loadSessionFile(parsedRef?.value || path, { trustFileTimes: !machine }), machine);
         if (!isUnderRoot(session.cwd, ctx.workspaceRoot)) {
           sendJson(res, 404, { error: 'Session is outside the current workspace root' });
           return true;

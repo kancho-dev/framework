@@ -214,6 +214,7 @@ function sourceLabel(source) {
   if (source === 'opencode') return 'OpenCode';
   if (source === 'codex') return 'Codex';
   if (source === 'claude-code') return 'Claude Code';
+  if (source === 'antigravity') return 'Antigravity';
   return source || 'unknown';
 }
 

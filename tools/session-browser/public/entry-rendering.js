@@ -181,5 +181,13 @@ export function renderEntry(entry, allEntries, { savedTopics = {} } = {}) {
     return `<section class="message system" id="entry-${escapeHtml(entry.id)}"><span class="timestamp">${escapeHtml(timestamp)}</span><div class="message-role">model</div><div>${escapeHtml(label)}</div></section>`;
   }
 
+  if (entry.type === 'error') {
+    return `<section class="message system" id="entry-${escapeHtml(entry.id)}"><span class="timestamp">${escapeHtml(timestamp)}</span><div class="message-role">error</div><pre>${escapeHtml(entry.error || '')}</pre></section>`;
+  }
+
+  if (entry.type === 'generic_result') {
+    return `<section class="message tool-message" id="entry-${escapeHtml(entry.id)}"><span class="timestamp">${escapeHtml(timestamp)}</span><div class="message-role">tool</div><details${detailKeyAttr(`generic:${entry.id}`)}><summary>result ${entry.isError ? '<span class="error">error</span>' : ''}</summary><pre>${escapeHtml(entry.content || '')}</pre></details></section>`;
+  }
+
   return '';
 }

@@ -54,7 +54,7 @@ No npm install is needed for the current dependency-free tool.
 | --- | --- |
 | `PORT` | HTTP port. Default: `8787`. |
 | `WORKSPACE_ROOT` | Workspace to show sessions for. Default: nearest parent containing `AGENTS.md`, otherwise current directory. |
-| `SESSION_SOURCES` | Comma-separated live local sources. Default: `pi,opencode,codex,claude-code`. Use a single value such as `pi`, `opencode`, `codex`, or `claude-code` to avoid probing other live stores. Configured archives always expose every supported source root they declare, independently of this setting. |
+| `SESSION_SOURCES` | Comma-separated live local sources. Default: `pi,opencode,codex,claude-code,antigravity`. Set an explicit list to control which live stores are probed; for example, `pi,codex` probes only Pi and Codex. Configured archives always expose every supported source root they declare, independently of this setting. |
 | `PI_SESSION_ROOT` | Pi JSONL session root. |
 | `SESSION_ROOT` | Backward-compatible alias for `PI_SESSION_ROOT`. |
 | `OPENCODE_DB` | Exact OpenCode SQLite database path. |
@@ -63,6 +63,8 @@ No npm install is needed for the current dependency-free tool.
 | `CODEX_SESSION_ROOT` | Codex rollout JSONL root. Default: `$CODEX_HOME/sessions`. |
 | `CLAUDE_HOME` | Claude Code state directory. Default: `~/.claude`. |
 | `CLAUDE_PROJECTS_ROOT` | Claude Code session JSONL root. Default: `$CLAUDE_HOME/projects`. |
+| `ANTIGRAVITY_HOME` | Antigravity App / IDE data directory. Default: `~/.gemini/antigravity`. |
+| `ANTIGRAVITY_CLI_HOME` | Antigravity CLI (`agy`) data directory. Default: `~/.gemini/antigravity-cli`. |
 | `SESSION_BROWSER_OPENCODE_LIMIT` | Maximum OpenCode sessions to list after workspace filtering. Default: `500`. |
 | `SESSION_BROWSER_METADATA` | Local JSON sidecar file for bookmarks and tags. Default: `$WORKSPACE_ROOT/.tools-config/session-browser/metadata.json`. |
 
@@ -139,6 +141,18 @@ claude --resume '<session-id>'
 ```
 
 Sub-agent (sidechain) sessions are read-only in the browser and are not independently resumable, so no restore command is offered for them. Claude Code support is best-effort and fail-soft: it renders user/assistant text, thinking, and generic tool calls/results, and a missing or empty `CLAUDE_PROJECTS_ROOT` never blocks the other sources.
+
+### Antigravity
+
+The Antigravity adapter uses `sqlite3` to browse local App / IDE and CLI sessions without writing to the native stores. It filters sessions to `WORKSPACE_ROOT` using recorded workspace paths. Antigravity is enabled by default; if you set `SESSION_SOURCES` explicitly, include `antigravity` to enable it.
+
+Restore command copied by the UI for CLI-origin parent sessions:
+
+```bash
+agy --conversation '<conversation-id>'
+```
+
+App / IDE and child sessions have no restore command. Archived machines are not supported. If the native stores or `sqlite3` are unavailable, other sources can still load.
 
 ## Writing An Adapter
 

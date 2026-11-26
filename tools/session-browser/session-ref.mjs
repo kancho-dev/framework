@@ -1,8 +1,8 @@
 import { resolve } from 'node:path';
 
-const SOURCES = new Set(['pi', 'opencode', 'codex', 'claude-code']);
+const SOURCES = new Set(['pi', 'opencode', 'codex', 'claude-code', 'antigravity']);
 const MACHINE_ID = /^[a-z0-9][a-z0-9._-]*$/i;
-const REF_PATTERN = /^(pi|opencode|codex|claude-code)(?:@([a-z0-9][a-z0-9._-]*))?:(.+)$/i;
+const REF_PATTERN = /^(pi|opencode|codex|claude-code|antigravity)(?:@([a-z0-9][a-z0-9._-]*))?:(.+)$/i;
 
 export function parseSessionRef(ref) {
   if (typeof ref !== 'string') return null;
