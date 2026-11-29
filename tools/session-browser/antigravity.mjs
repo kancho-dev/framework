@@ -181,6 +181,7 @@ export function parseAntigravityTranscript(content) {
   let toolMessageCount = 0;
   let toolResultCount = 0;
   let toolCallCount = 0;
+  let compactionCount = 0;
   let firstPrompt = '';
   let latestModel = '';
   let previousModel = '';
@@ -319,6 +320,23 @@ export function parseAntigravityTranscript(content) {
       continue;
     }
 
+    if (step.type === 'CHECKPOINT') {
+      if (step.status !== 'DONE') continue;
+      compactionCount += 1;
+      const input = nonNegativeNumber(step.input_tokens);
+      const cacheRead = nonNegativeNumber(step.cache_read_tokens);
+      const tokensBefore = input !== null && cacheRead !== null ? input + cacheRead : null;
+      entries.push({
+        id: `ag-step-${stepId}`,
+        type: 'compaction',
+        timestamp,
+        source: 'antigravity',
+        summary: typeof step.content === 'string' ? step.content : '',
+        ...(tokensBefore !== null ? { tokensBefore } : {}),
+      });
+      continue;
+    }
+
     if (step.type === 'ERROR_MESSAGE') {
       const errorText = typeof step.error === 'string' && step.error.trim()
         ? step.error.trim()
@@ -368,6 +386,7 @@ export function parseAntigravityTranscript(content) {
       lastTimestamp,
       latestModel,
       messageCount: userMessageCount + assistantRawMessageCount,
+      compactionCount,
       userMessageCount,
       assistantMessageCount,
       assistantRawMessageCount,
@@ -426,6 +445,7 @@ function buildSummaryFromRecord(record, parsedStats) {
     updatedAt,
     leafId: null,
     messageCount: parsedStats.messageCount,
+    compactionCount: parsedStats.compactionCount,
     userMessageCount: parsedStats.userMessageCount,
     assistantMessageCount: parsedStats.assistantMessageCount,
     assistantRawMessageCount: parsedStats.assistantRawMessageCount,

@@ -169,7 +169,7 @@ export function renderEntry(entry, allEntries, { savedTopics = {} } = {}) {
   }
 
   if (entry.type === 'compaction') {
-    return `<section class="message system" id="entry-${escapeHtml(entry.id)}"><span class="timestamp">${escapeHtml(timestamp)}</span><div class="message-role">compaction</div><details${detailKeyAttr(`compaction:${entry.id}`)}><summary>summary from ${entry.tokensBefore?.toLocaleString?.() || '?'} tokens</summary><pre>${escapeHtml(entry.summary)}</pre></details></section>`;
+    return `<section class="message system" id="entry-${escapeHtml(entry.id)}"><span class="timestamp">${escapeHtml(timestamp)}</span><div class="message-role">compaction</div><details${detailKeyAttr(`compaction:${entry.id}`)}><summary>summary from ${entry.tokensBefore?.toLocaleString?.() || '?'} tokens</summary><pre>${escapeHtml(entry.summary || '')}</pre></details></section>`;
   }
 
   if (entry.type === 'branch_summary') {

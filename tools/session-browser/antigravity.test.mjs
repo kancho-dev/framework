@@ -175,6 +175,7 @@ process.env.SESSION_BROWSER_METADATA = join(baseTmp, 'metadata.json');
 
 const { createSessionBrowserHandler } = await import('./server.mjs');
 const { createAntigravityAdapter, queryAntigravityDb } = await import('./antigravity.mjs');
+const { createSummaryCache } = await import('./summary-cache.mjs');
 
 function startServer() {
   const handler = createSessionBrowserHandler();
@@ -217,6 +218,7 @@ test('lists unified App/IDE and CLI sessions, enforces authoritative ownership, 
   assert.equal(appSession.cliOrigin, false);
   assert.equal(restoreCommand(appSession), '');
   assert.equal(appSession.modelLabel, 'gemini-4-neon-high');
+  assert.equal(appSession.compactionCount, 0);
   assert.deepEqual(appSession.tokens, { input: 1400, output: 300, cacheRead: 1000, cacheWrite: 0, total: 2700 });
   assert.equal(appSession.contextLoad.latest, 1600);
 
@@ -496,6 +498,119 @@ test('missing or unreadable owner index omits unverified transcripts while keepi
   const antigravityWarnings = result.sourceErrors.filter(({ source }) => source === 'antigravity');
   assert.equal(antigravityWarnings.length, 1);
   assert.match(antigravityWarnings[0].error, /Some Antigravity sessions may be missing/i);
+});
+
+test('records completed Antigravity CHECKPOINT compactions without distorting token stats and refreshes on append', async () => {
+  const compactApp = join(baseTmp, 'compact-app');
+  await mkdir(compactApp, { recursive: true });
+  initDb(join(compactApp, 'conversation_summaries.db'), `
+    INSERT INTO conversation_summaries VALUES
+      ('app-compact-1', 'Compacted IDE session', 'Preview', 6, '2026-11-26 16:00:00.000000+00:00', ${sqlQuote(JSON.stringify([wsUri]))}, 'CASCADE_RUN_STATUS_IDLE', '', 'proj-1', '', '', 0, 'antigravity');
+  `);
+
+  const baseSteps = [
+    { step_index: 0, type: 'USER_INPUT', source: 'USER_EXPLICIT', status: 'DONE', created_at: '2026-11-26T15:50:00Z', content: 'Start work' },
+    {
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      source: 'MODEL',
+      status: 'DONE',
+      created_at: '2026-11-26T15:51:00Z',
+      model: 'gemini-4-neon-high',
+      input_tokens: 1000,
+      cache_read_tokens: 296000,
+      output_tokens: 934,
+      content: 'Before compaction.',
+    },
+  ];
+  await writeTranscript(compactApp, 'app-compact-1', baseSteps);
+
+  const adapter = createAntigravityAdapter({
+    appHome: compactApp,
+    cliHome: join(baseTmp, 'no-compact-cli'),
+    summaryCache: createSummaryCache(),
+  });
+
+  const beforeList = await adapter.list({ workspaceRoot });
+  assert.equal(beforeList[0].compactionCount, 0);
+  assert.equal(beforeList[0].contextLoad.latest, 297934);
+
+  // Append a completed CHECKPOINT, a failed CHECKPOINT (ignored), a missing-status CHECKPOINT (ignored),
+  // a partial-usage CHECKPOINT, and a post-compaction reply.
+  await writeTranscript(compactApp, 'app-compact-1', [
+    ...baseSteps,
+    { step_index: 2, type: 'USER_INPUT', source: 'USER_EXPLICIT', status: 'DONE', created_at: '2026-11-26T15:56:40Z', content: '/compact focus on stage 2' },
+    {
+      step_index: 3,
+      type: 'CHECKPOINT',
+      source: 'SYSTEM',
+      status: 'DONE',
+      created_at: '2026-11-26T15:56:47Z',
+      input_tokens: 2143,
+      cache_read_tokens: 296922,
+      output_tokens: 5212,
+      content: '# Resuming from a compaction\nSummary body.',
+    },
+    {
+      step_index: 4,
+      type: 'CHECKPOINT',
+      source: 'SYSTEM',
+      status: 'ERROR',
+      created_at: '2026-11-26T15:56:50Z',
+      input_tokens: 500,
+      cache_read_tokens: 500,
+      output_tokens: 10,
+      content: 'Failed compaction should not count',
+    },
+    {
+      step_index: 5,
+      type: 'CHECKPOINT',
+      source: 'SYSTEM',
+      created_at: '2026-11-26T15:56:55Z',
+      content: 'Missing-status checkpoint should not count',
+    },
+    {
+      step_index: 6,
+      type: 'CHECKPOINT',
+      source: 'SYSTEM',
+      status: 'DONE',
+      created_at: '2026-11-26T15:57:00Z',
+      input_tokens: 100,
+      content: 'Partial-usage checkpoint',
+    },
+    {
+      step_index: 7,
+      type: 'PLANNER_RESPONSE',
+      source: 'MODEL',
+      status: 'DONE',
+      created_at: '2026-11-26T15:57:36Z',
+      model: 'gemini-4-neon-high',
+      input_tokens: 19086,
+      cache_read_tokens: 0,
+      output_tokens: 880,
+      content: 'Resumed after compaction.',
+    },
+  ]);
+
+  const afterList = await adapter.list({ workspaceRoot });
+  assert.equal(afterList[0].compactionCount, 2);
+  assert.deepEqual(afterList[0].tokens, { input: 20086, output: 1814, cacheRead: 296000, cacheWrite: 0, total: 317900 });
+  assert.equal(afterList[0].contextLoad.latest, 19966);
+
+  const detail = await adapter.load({ workspaceRoot }, 'antigravity:app-compact-1');
+  assert.equal(detail.compactionCount, 2);
+  assert.deepEqual(detail.tokens, afterList[0].tokens);
+  assert.equal(detail.contextLoad.latest, 19966);
+
+  const compactions = detail.activeEntries.filter((entry) => entry.type === 'compaction');
+  assert.equal(compactions.length, 2);
+  assert.equal(compactions[0].id, 'ag-step-3');
+  assert.equal(compactions[0].timestamp, '2026-11-26T15:56:47.000Z');
+  assert.equal(compactions[0].tokensBefore, 299065);
+  assert.equal(compactions[0].summary, '# Resuming from a compaction\nSummary body.');
+  assert.equal(compactions[1].id, 'ag-step-6');
+  assert.equal(compactions[1].tokensBefore, undefined);
+  assert.equal(compactions[1].summary, 'Partial-usage checkpoint');
 });
 
 test.after(async () => {
