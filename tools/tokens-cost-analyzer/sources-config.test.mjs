@@ -90,7 +90,7 @@ test('local source adapters are validated without changing external sources', as
 test('local source precedence is CLI, config, then all', () => {
   assert.deepEqual(selectLocalSources({ cli: 'codex,pi', configured: ['opencode'] }), ['codex', 'pi']);
   assert.deepEqual(selectLocalSources({ configured: ['opencode'] }), ['opencode']);
-  assert.deepEqual(selectLocalSources(), ['pi', 'opencode', 'codex', 'claude-code']);
+  assert.deepEqual(selectLocalSources(), ['pi', 'opencode', 'codex', 'claude-code', 'antigravity']);
 });
 
 test('duplicate source ids fail fast', async (t) => {

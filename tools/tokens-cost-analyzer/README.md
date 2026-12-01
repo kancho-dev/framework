@@ -15,13 +15,13 @@ CLI-only analysis is also available:
 node tools/tokens-cost-analyzer/analyze.mjs --workspace "$PWD"
 ```
 
-By default the analyzer reads all in-scope local sessions/files from Pi, OpenCode, Codex, and Claude Code. Select a subset persistently with `localSources` in `.tools-config/tokens-cost-analyzer/sources.json`:
+By default the analyzer reads all in-scope local sessions/files from Pi, OpenCode, Codex, Claude Code, and Antigravity. Select a subset persistently with `localSources` in `.tools-config/tokens-cost-analyzer/sources.json`:
 
 ```json
 { "schemaVersion": 1, "localSources": ["pi"] }
 ```
 
-Manual and automatic server/Cockpit refreshes use this same selection, so unselected adapters are not attempted. The accepted names are `pi`, `opencode`, `codex`, and `claude-code`; an empty list or unknown name fails clearly rather than broadening the scan. Existing configurations without `localSources` keep the all-adapters default. External archived, file, and SSH reports remain independently configured in `sources[]`.
+Manual and automatic server/Cockpit refreshes use this same selection, so unselected adapters are not attempted. The accepted names are `pi`, `opencode`, `codex`, `claude-code`, and `antigravity`; an empty list or unknown name fails clearly rather than broadening the scan. Existing configurations without `localSources` keep the all-adapters default. External archived, file, and SSH reports remain independently configured in `sources[]`.
 
 Selection precedence is: CLI `--source` (a comma-separated subset), `sources.json` `localSources`, then all adapters. `localSources` is the sole persistent Analyzer source setting; Session Browser source settings never change Analyzer behavior.
 
@@ -229,7 +229,7 @@ Model grouping uses **provider-qualified identity, but only as far as the adapte
 
 The browser receives only per-day aggregates — one cell per UTC day, tool, machine, workspace, provider, and model — never the record set. Every filtered view is re-bucketed from those cells, so with no filter selected the daily series reproduces the report's own daily rollup exactly.
 
-The analyzer includes a bundled Pi-derived pricing table at `data/pi-pricing.json`, so estimates work even when Pi is not installed locally. Copy `pricing.sample.json` to `.tools-config/tokens-cost-analyzer/pricing.json` only when you need workspace-local overrides or additional models; local entries are checked before the bundled table. Missing pricing or missing token fields are reported as unknown/unpriced, not zero. Use explicit `0` prices only for models you know were free for your local usage window.
+The analyzer includes a bundled Pi-derived pricing table at `data/pi-pricing.json`, so estimates work even when Pi is not installed locally. Copy `pricing.sample.json` to `.tools-config/tokens-cost-analyzer/pricing.json` only when you need workspace-local overrides or additional models; local entries are checked before the bundled table. When usage or a required rate is missing, a subtotal that rounds to zero at report precision (six decimal places in USD) is unavailable, not a `$0` estimate. A subtotal that remains positive at that precision is a partial estimate; complete zero usage remains `$0`. Use explicit `0` prices only for models you know were free for your local usage window.
 
 Subscription comparisons are warning-only when currencies differ from token estimate currency. Token estimates are USD pricing-table estimates; manually normalize subscription records to USD before treating token and subscription totals as directly comparable.
 
@@ -250,6 +250,10 @@ Tiered pricing follows Pi's request-wide semantics. The threshold compares `inpu
 Codex support reads local rollout JSONL files from `CODEX_SESSION_ROOT` or `$CODEX_HOME/sessions`. It uses `event_msg.token_count.info.last_token_usage` records and splits `cached_input_tokens` out of `input_tokens` so cached tokens are not double-counted. `total_token_usage` is cumulative and is not used for per-record accounting.
 
 Observed local Codex rollout records do not expose cache-write tokens or native recorded cost. The analyzer estimates Codex cost from input, output, and cache-read tokens only, without repeating cache-write warnings on every Codex record.
+
+**Antigravity App/IDE and CLI.** The `antigravity` source uses `sqlite3` and the local roots `~/.gemini/antigravity` and `~/.gemini/antigravity-cli` (override via `ANTIGRAVITY_HOME` / `ANTIGRAVITY_CLI_HOME` or `--antigravity-home` / `--antigravity-cli-home`). Each generation snapshots only the summary DB and optional WAL once per root; browsing an existing report does not query the native store. The sole transcript owner must independently index the conversation. Its file URIs determine one in-scope workspace (most-specific configured partition first). Only the full transcript is read; the cache stores accounting fields, not content.
+
+One completed `PLANNER_RESPONSE` with usage and a valid time and step index produces one request. Replays of the same step count once; conflicting completed values, unfinished attempts, ambiguous owners, subagents and compactions are not added as speculative usage. An affected session's estimate carries a note counting its completed, identified compactions; their tokens and dollars are excluded, not treated as zero-cost requests. A checkpoint alone does not create an Analyzer session. Other detected data problems still appear in report warnings. Unknown fields stay unknown. Standard paid [Gemini API rates](https://ai.google.dev/gemini-api/docs/pricing) price recorded uncached input, cache reads and output for Hydrogen, Neon and Carbon, including their documented thinking-level labels. Carbon uses the request's UTC date for the December 2026 rate change. Thinking has no separate rate and no tokens are inferred from thinking text. Estimates describe recorded usage only, not subscription charges, tool fees, or invoice totals. Exact model/alias or family entries in local `pricing.json` take precedence; unrecognized models without overrides stay unpriced.
 
 Claude Code support reads local session JSONL files from `CLAUDE_PROJECTS_ROOT` (default `$CLAUDE_HOME/projects`, i.e. `~/.claude/projects`) and filters them to the workspace using each assistant message's recorded `cwd`. It maps Anthropic per-message `usage` directly — `input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens` — with no de-duplication, because Anthropic's `input_tokens` already excludes cached reads. Sub-agent (sidechain) messages under `<parentSessionId>/subagents/agent-*.jsonl` are counted under the same `claude-code` source, and each record's `sessionBrowserPath` matches the Session Browser ref (`claude-code:<sessionId>` or `claude-code:<parentId>/agent-<agentId>`). Claude Code JSONL does not record native cost, so cost is a pricing-table estimate; models absent from the bundled estimated pricing table show as unpriced with a clear warning.
 

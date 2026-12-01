@@ -11,6 +11,7 @@ import { atomicWrite } from './atomic-write.mjs';
 import { SCHEMA, SCHEMA_VERSION, buildReportHeader, stampRecordIdentity } from './report-contract.mjs';
 import { loadSourcesConfig, selectLocalSources } from './sources-config.mjs';
 import { dailyUsage } from './rollups.mjs';
+import { antigravityPrice, readAntigravityRecords } from './antigravity.mjs';
 import { estimateCost } from './cost-estimator.mjs';
 import { derivationContextFingerprint } from './derivation-semantics.mjs';
 import { createDerivationCache } from './derivation-cache.mjs';
@@ -44,12 +45,12 @@ const limit = parseLimit(args.limit);
 const analysis = { mode: limit == null ? 'full-history' : 'limited', limit, limitScope: 'recent sessions/files per source' };
 
 const generatorVersion = await readGeneratorVersion();
-const pricing = await loadPricing(pricingPath, bundledPricingPath);
 const sourcesConfig = await loadSourcesConfig(outDir);
 const localSources = new Set(selectLocalSources({
   cli: args.source,
   configured: sourcesConfig.localSources,
 }));
+const pricing = await loadPricing(pricingPath, bundledPricingPath, localSources.has('antigravity'));
 // One scan per machine, rooted at `self.root`; configured workspaces partition
 // that scan rather than narrowing it.
 const scopes = parseSelfConfig(sourcesConfig.self, { workspaceRoot });
@@ -70,12 +71,21 @@ await collectSource('pi', () => readPiRecords({ piRoot, scopes, pricing, limit }
 await collectSource('opencode', () => readOpenCodeRecords({ opencodeDb, scopes, pricing, limit }));
 await collectSource('codex', () => readCodexRecords({ codexRoot, scopes, pricing, limit }));
 await collectSource('claude-code', () => readClaudeCodeRecords({ claudeRoot, scopes, pricing, limit }));
+await collectSource('antigravity', async () => {
+  const messages = new Set();
+  const result = await readAntigravityRecords({ roots: [
+    resolve(args.antigravityHome || process.env.ANTIGRAVITY_HOME || join(homedir(), '.gemini', 'antigravity')),
+    resolve(args.antigravityCliHome || process.env.ANTIGRAVITY_CLI_HOME || join(homedir(), '.gemini', 'antigravity-cli')),
+  ], scopes, limit, deriveFile, buildRecord, pricing, warn: message => messages.add(message) });
+  for (const warning of messages) warnings.push({ source: 'antigravity', warning });
+  return result;
+});
 const scanMs = elapsedSince(scanStartedAt);
 
 async function collectSource(source, read) {
   if (!sourceRequested(source)) return;
   const sourceStartedAt = performance.now();
-  try { records.push(...await read()); }
+  try { for (const record of await read()) records.push(record); }
   catch (error) { warnings.push({ source, warning: safeError(error) }); }
   timings.push({ source, ms: elapsedSince(sourceStartedAt) });
 }
@@ -148,7 +158,7 @@ function parseArgs(argv) {
 }
 
 function help() {
-  console.log(`Usage: node analyze.mjs [--workspace PATH] [--out DIR] [--pricing FILE] [--source pi[,opencode,codex,claude-code]] [--limit N|all]\n\nOutputs report.v1.json and daily.json. Defaults write to .tools-config/tokens-cost-analyzer/. The scan root and its workspace partitions come from sources.json when present, otherwise from --workspace. Local source precedence is --source, sources.json localSources, then all adapters. By default all in-scope sessions/files are analyzed; use --limit for a bounded recent sessions/files slice per source, not a record/message limit.`);
+  console.log(`Usage: node analyze.mjs [--workspace PATH] [--out DIR] [--pricing FILE] [--source pi[,opencode,codex,claude-code,antigravity]] [--limit N|all]\n\nOutputs report.v1.json and daily.json. Defaults write to .tools-config/tokens-cost-analyzer/. The scan root and its workspace partitions come from sources.json when present, otherwise from --workspace. Local source precedence is --source, sources.json localSources, then all adapters. By default all in-scope sessions/files are analyzed; use --limit for a bounded recent sessions/files slice per source, not a record/message limit.`);
   process.exit(0);
 }
 
@@ -167,22 +177,30 @@ function applyRecentLimit(items, limit) {
   return limit == null ? items : items.slice(-limit);
 }
 
-async function loadPricing(path, bundledPath) {
+async function loadPricing(path, bundledPath, includeAntigravity) {
   const bundledText = await readFile(bundledPath, 'utf8');
   const bundled = JSON.parse(bundledText);
   const bundledModels = (bundled.models || []).map((model) => ({ ...model, source: 'bundled-pi-derived' }));
   const bundledSource = { role: 'bundled-pi-derived', fingerprint: fileFingerprint(bundledText) };
-  if (!existsSync(path)) return withPricingFingerprint({ ...bundled, models: bundledModels, pricingSources: [bundledSource] });
+  const pricingSources = [bundledSource];
+  let antigravity;
+  if (includeAntigravity) {
+    const agText = await readFile(new URL('./data/antigravity-pricing.json', import.meta.url), 'utf8');
+    antigravity = JSON.parse(agText);
+    pricingSources.push({ role: 'google-standard-api', fingerprint: fileFingerprint(agText) });
+  }
+  if (!existsSync(path)) return withPricingFingerprint({ ...bundled, antigravity, models: bundledModels, pricingSources });
   const localText = await readFile(path, 'utf8');
   const local = JSON.parse(localText);
   const localModels = (local.models || []).map((model) => ({ ...model, source: 'local-override' }));
   return withPricingFingerprint({
     ...bundled,
     ...local,
+    antigravity,
     models: [...localModels, ...bundledModels],
     pricingSources: [
       { role: 'local-override', fingerprint: fileFingerprint(localText) },
-      bundledSource,
+      ...pricingSources,
     ],
   });
 }
@@ -557,7 +575,7 @@ function hasCodexTokenUsage(usage) {
 function buildRecord({ source, workspaceId, sessionId, messageId = null, nativeMessageId, sessionRef, sessionBrowserPath, sessionTopicId = null, timestamp, provider, model, variant, modelLabel, tokens, sourceTotalTokens = null, recordedCost, rawFieldRefs, calculationMethod, omittedTokenWarnings = [], pricing }) {
   const normalizedTokens = normalizeTokens(tokens);
   const displayModel = modelLabel || modelLabelFromParts({ source, provider, model, variant }) || model;
-  const price = findPrice(pricing, provider, model, displayModel);
+  const price = source === 'antigravity' ? antigravityPrice(pricing, model, timestamp) : findPrice(pricing, provider, model, displayModel);
   const estimate = estimateCost(normalizedTokens, price, { omittedTokenWarnings });
   // A source-reported total wins over the component sum; otherwise every recorded
   // component the source provided contributes, reasoning included.

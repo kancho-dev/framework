@@ -1,7 +1,7 @@
 const RATE_FIELDS = ['input', 'output', 'cacheRead', 'cacheWrite'];
 const THRESHOLD_FIELDS = ['input', 'cacheRead', 'cacheWrite'];
 
-export const COST_ESTIMATOR_VERSION = 2;
+export const COST_ESTIMATOR_VERSION = 4;
 
 export function estimateCost(tokens, price, options = {}) {
   const warnings = [];
@@ -9,7 +9,6 @@ export function estimateCost(tokens, price, options = {}) {
   if (!price) return { cost: null, class: 'unknown', warnings: ['unpriced model'] };
 
   const selected = selectRates(tokens, price, omittedTokenWarnings);
-  if (selected.warning) warnings.push(selected.warning);
 
   let cost = 0;
   for (const field of RATE_FIELDS) {
@@ -24,7 +23,13 @@ export function estimateCost(tokens, price, options = {}) {
     }
     cost += (value / 1_000_000) * Number(selected.rates[field]);
   }
-  return { cost: Number(cost.toFixed(6)), class: warnings.length ? 'estimated-partial' : 'estimated', warnings };
+  // Missing usage or a missing component rate makes a zero subtotal inconclusive.
+  // A tier fallback alone does not: complete zero usage costs zero at any tier.
+  const reportCost = Number(cost.toFixed(6));
+  const unsupportedZero = reportCost === 0 && warnings.length > 0;
+  if (selected.warning) warnings.unshift(selected.warning);
+  if (unsupportedZero) return { cost: null, class: 'unknown', warnings };
+  return { cost: reportCost, class: warnings.length ? 'estimated-partial' : 'estimated', warnings };
 }
 
 function selectRates(tokens, price, omittedTokenWarnings) {

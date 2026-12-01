@@ -172,7 +172,7 @@ test('Cockpit analysis passes the configured local subset and ignores unrelated 
 
   await writeFile(join(outputDir, 'sources.json'), JSON.stringify({}));
   await executeAnalysis({ workspaceRoot: outputDir, outputDir, env: { SESSION_SOURCES: 'opencode' }, exec });
-  assert.deepEqual(calls[1][1].slice(-2), ['--source', 'pi,opencode,codex,claude-code']);
+  assert.deepEqual(calls[1][1].slice(-2), ['--source', 'pi,opencode,codex,claude-code,antigravity']);
 });
 
 test('Cockpit analysis rejects an invalid configured local source selection', async (t) => {

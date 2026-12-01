@@ -235,6 +235,11 @@ function sessionDrivers(records) {
       current.estimatedCost += Number(record.estimatedCost) || 0;
       current.estimatedCostRecords += 1;
     }
+    // A session-level observation repeated on requests is not an additive metric.
+    const excluded = record.provenance?.sessionExcludedCompactions;
+    if (record.source === 'antigravity' && Number.isSafeInteger(excluded) && excluded > 0) {
+      current.excludedCompactions = Math.max(current.excludedCompactions || 0, excluded);
+    }
     current.recordCount += 1;
     current.date = [current.date, record.date].filter(Boolean).sort()[0] || null;
     current.modelLabel ||= record.modelLabel;

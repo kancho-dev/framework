@@ -606,6 +606,12 @@ function renderTrustInspector(issues, root) {
   }).join('');
 }
 
+function estimateScopeNote(session) {
+  const n = session.excludedCompactions;
+  if (!Number.isSafeInteger(n) || n <= 0) return '';
+  return `<small>Planner requests only; ${n} compaction${n === 1 ? '' : 's'} excluded from estimate.</small>`;
+}
+
 function renderSessionSearch(sessions, root) {
   const input = $('#session-search', root);
   const results = $('#session-search-results', root);
@@ -625,7 +631,7 @@ function renderSessionSearch(sessions, root) {
     const identity = session.sessionId || session.sessionRef || 'unknown-session';
     const unavailable = session.estimatedCost == null;
     const estimateLabel = unavailable ? 'estimated unavailable' : `estimated ${money(session.estimatedCost, 'USD')}`;
-    const body = `<div class="driver-top"><span>${escapeHtml(session.date || 'unknown')}</span><span>${escapeHtml(session.source || '')}</span></div><strong title="${escapeHtml(identity)}">${escapeHtml(identity)}</strong><small class="session-search-model">${escapeHtml(session.modelLabel || session.model || 'unknown-model')}</small><div class="pills">${provenanceMarker(session)}<span class="pill">${formatTokens(session.totalTokens || 0)}</span><span class="pill ${unavailable ? 'warn' : ''}">${escapeHtml(estimateLabel)}</span><span class="pill">${session.recordCount || 0} records</span></div>`;
+    const body = `<div class="driver-top"><span>${escapeHtml(session.date || 'unknown')}</span><span>${escapeHtml(session.source || '')}</span></div><strong title="${escapeHtml(identity)}">${escapeHtml(identity)}</strong><small class="session-search-model">${escapeHtml(session.modelLabel || session.model || 'unknown-model')}</small><div class="pills">${provenanceMarker(session)}<span class="pill">${formatTokens(session.totalTokens || 0)}</span><span class="pill ${unavailable ? 'warn' : ''}">${escapeHtml(estimateLabel)}</span><span class="pill">${session.recordCount || 0} records</span></div>${estimateScopeNote(session)}`;
     return link ? `<a class="driver driver-link" ${link} title="Open in Session Browser">${body}</a>` : `<article class="driver">${body}</article>`;
   }).join('');
 }
@@ -634,7 +640,7 @@ function renderDrivers(selector, drivers, root) {
   $(selector, root).innerHTML = drivers.map((r) => {
     const model = r.modelLabel || r.model || 'unknown-model';
     const count = r.recordCount ? `<span class="pill">${r.recordCount} records</span>` : '';
-    const body = `<div class="driver-top"><span>${escapeHtml(r.date || 'unknown')}</span><span>${escapeHtml(r.source || '')}</span></div><strong title="${escapeHtml(model)}">${escapeHtml(model)}</strong><div class="pills">${provenanceMarker(r)}<span class="pill">${formatTokens(r.totalTokens || 0)}</span><span class="pill">recorded ${money(r.recordedCost, 'USD')}</span><span class="pill ${r.estimatedCost == null ? 'warn' : ''}">estimated ${money(r.estimatedCost, 'USD')}</span>${count}<span class="pill ${r.confidence === 'unknown' ? 'warn' : ''}">${escapeHtml(r.confidence || 'unknown')}</span></div>`;
+    const body = `<div class="driver-top"><span>${escapeHtml(r.date || 'unknown')}</span><span>${escapeHtml(r.source || '')}</span></div><strong title="${escapeHtml(model)}">${escapeHtml(model)}</strong><div class="pills">${provenanceMarker(r)}<span class="pill">${formatTokens(r.totalTokens || 0)}</span><span class="pill">recorded ${money(r.recordedCost, 'USD')}</span><span class="pill ${r.estimatedCost == null ? 'warn' : ''}">estimated ${money(r.estimatedCost, 'USD')}</span>${count}<span class="pill ${r.confidence === 'unknown' ? 'warn' : ''}">${escapeHtml(r.confidence || 'unknown')}</span></div>${estimateScopeNote(r)}`;
     const link = sessionLinkAttributes(r);
     return link ? `<a class="driver driver-link" ${link} title="Open in Session Browser">${body}</a>` : `<article class="driver">${body}</article>`;
   }).join('');

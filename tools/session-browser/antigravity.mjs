@@ -1,19 +1,14 @@
-import { copyFile, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { decodeWorkspaceUris, isSafeAntigravityId, querySnapshotDb, withReadOnlyDbSnapshot } from '../shared-web/antigravity-store.mjs';
+export { decodeWorkspaceUris, isSafeAntigravityId, queryAntigravityDb } from '../shared-web/antigravity-store.mjs';
 import { exists } from '../shared-web/http.mjs';
 import { formatSessionRef, isSourceRef, parseSessionRef } from './session-ref.mjs';
 import { isUnderRoot } from './workspace-paths.mjs';
 
-const execFileAsync = promisify(execFile);
 const PREFERRED_CONTEXT_CEILING = 200_000;
-const MAX_DB_SNAPSHOT_BYTES = 128 * 1024 * 1024;
 const MAX_ERROR_CHARS = 4_000;
 const MAX_GENERIC_RESULT_CHARS = 16_000;
-const SAFE_CONVERSATION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 const SUMMARY_QUERY = `
   SELECT conversation_id, title, preview, step_count, last_modified_time,
@@ -32,10 +27,6 @@ export function isAntigravityRef(ref) {
   return isSourceRef(ref, 'antigravity');
 }
 
-export function isSafeAntigravityId(id) {
-  return typeof id === 'string' && SAFE_CONVERSATION_ID.test(id) && !id.includes('..');
-}
-
 export function isZeroTimestamp(value) {
   if (!value || typeof value !== 'string') return true;
   return value.trim().startsWith('0001-01-01');
@@ -49,21 +40,6 @@ export function normalizeTimestamp(value) {
     : trimmed;
   const parsed = new Date(normalized);
   return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
-}
-
-export function decodeWorkspaceUris(raw) {
-  if (!raw) return [];
-  let list = raw;
-  if (typeof raw === 'string') {
-    try { list = JSON.parse(raw); } catch { return []; }
-  }
-  if (!Array.isArray(list)) return [];
-  const paths = [];
-  for (const item of list) {
-    if (typeof item !== 'string' || !item.startsWith('file://')) continue;
-    try { paths.push(fileURLToPath(item)); } catch { /* ignore malformed URI */ }
-  }
-  return paths;
 }
 
 function pickWorkspaceCwd(uris, workspaceRoot) {
@@ -80,56 +56,6 @@ function truncate(text, max = 220) {
 function boundText(text, max) {
   const value = String(text || '');
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
-}
-
-function sqliteImmutableUri(dbPath) {
-  return `file:${encodeURI(dbPath).replace(/\?/g, '%3F').replace(/#/g, '%23')}?mode=ro&immutable=1`;
-}
-
-async function querySnapshotDb(snapPath, sql, { timeoutMs = 5000, hasWal = false } = {}) {
-  const execOpts = { maxBuffer: 50 * 1024 * 1024, timeout: timeoutMs };
-  try {
-    const { stdout } = await execFileAsync('sqlite3', ['-readonly', '-json', snapPath, sql], execOpts);
-    return stdout.trim() ? JSON.parse(stdout) : [];
-  } catch (error) {
-    const message = String(error?.stderr || error?.message || '');
-    if (!hasWal && message.includes('unable to open database file')) {
-      const { stdout } = await execFileAsync('sqlite3', ['-readonly', '-json', sqliteImmutableUri(snapPath), sql], execOpts);
-      return stdout.trim() ? JSON.parse(stdout) : [];
-    }
-    throw error;
-  }
-}
-
-// Copy the SQLite DB (and optional -wal) into an ephemeral temp dir so sqlite3 never
-// creates or modifies -shm/-wal sidecar files inside native Antigravity roots.
-async function withReadOnlyDbSnapshot(dbPath, run) {
-  const dbStat = await stat(dbPath);
-  if (dbStat.size > MAX_DB_SNAPSHOT_BYTES) throw new Error('Antigravity database exceeds snapshot size limit');
-  const tmpDir = await mkdtemp(join(tmpdir(), 'ag-db-'));
-  const snapPath = join(tmpDir, 'conversation_summaries.db');
-  try {
-    await copyFile(dbPath, snapPath);
-    let hasWal = false;
-    try {
-      const walPath = `${dbPath}-wal`;
-      const walStat = await stat(walPath);
-      if (walStat.size > MAX_DB_SNAPSHOT_BYTES) throw new Error('Antigravity WAL exceeds snapshot size limit');
-      await copyFile(walPath, `${snapPath}-wal`);
-      hasWal = true;
-    } catch (error) {
-      if (error?.code !== 'ENOENT') throw error;
-    }
-    return await run(snapPath, { hasWal });
-  } finally {
-    await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-  }
-}
-
-export async function queryAntigravityDb(dbPath, sql, { timeoutMs = 5000 } = {}) {
-  return withReadOnlyDbSnapshot(dbPath, (snapPath, { hasWal }) =>
-    querySnapshotDb(snapPath, sql, { timeoutMs, hasWal }),
-  );
 }
 
 function normalizeToolArguments(args) {
@@ -325,6 +251,7 @@ export function parseAntigravityTranscript(content) {
       compactionCount += 1;
       const input = nonNegativeNumber(step.input_tokens);
       const cacheRead = nonNegativeNumber(step.cache_read_tokens);
+      const summaryTokens = nonNegativeNumber(step.output_tokens);
       const tokensBefore = input !== null && cacheRead !== null ? input + cacheRead : null;
       entries.push({
         id: `ag-step-${stepId}`,
@@ -333,6 +260,7 @@ export function parseAntigravityTranscript(content) {
         source: 'antigravity',
         summary: typeof step.content === 'string' ? step.content : '',
         ...(tokensBefore !== null ? { tokensBefore } : {}),
+        ...(summaryTokens !== null ? { summaryTokens } : {}),
       });
       continue;
     }

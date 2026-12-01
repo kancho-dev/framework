@@ -607,9 +607,11 @@ test('records completed Antigravity CHECKPOINT compactions without distorting to
   assert.equal(compactions[0].id, 'ag-step-3');
   assert.equal(compactions[0].timestamp, '2026-11-26T15:56:47.000Z');
   assert.equal(compactions[0].tokensBefore, 299065);
+  assert.equal(compactions[0].summaryTokens, 5212);
   assert.equal(compactions[0].summary, '# Resuming from a compaction\nSummary body.');
   assert.equal(compactions[1].id, 'ag-step-6');
   assert.equal(compactions[1].tokensBefore, undefined);
+  assert.equal(compactions[1].summaryTokens, undefined);
   assert.equal(compactions[1].summary, 'Partial-usage checkpoint');
 });
 

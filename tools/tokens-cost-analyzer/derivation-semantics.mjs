@@ -19,7 +19,7 @@ import { COST_ESTIMATOR_VERSION } from './cost-estimator.mjs';
  * workspace routinely leaves a tool version untouched while it sits unreleased inside a framework
  * release — and cache correctness must not depend on that decision going a particular way.
  */
-export const DERIVATION_SEMANTICS_VERSION = 1;
+export const DERIVATION_SEMANTICS_VERSION = 2;
 
 /**
  * Compose the derivation cache's `contextFingerprint`. Every input that changes derived record

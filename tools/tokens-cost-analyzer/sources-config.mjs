@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { MAX_REPORT_BYTES } from './source-fetch.mjs';
 
 export const SOURCES_CONFIG_FILE = 'sources.json';
-export const LOCAL_SOURCE_ADAPTERS = ['pi', 'opencode', 'codex', 'claude-code'];
+export const LOCAL_SOURCE_ADAPTERS = ['pi', 'opencode', 'codex', 'claude-code', 'antigravity'];
 const DEFAULT_STALE_HOURS = 24;
 // Refresh *cadence*, deliberately separate from the two `stale…Hours` values,
 // which are user-facing truth. Cadence is never rendered.
