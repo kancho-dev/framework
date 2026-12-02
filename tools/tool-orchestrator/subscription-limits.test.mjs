@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CACHE_TTL_MS, claudeGauges, codexGauge, codexGauges, createSubscriptionLimitsReader, selectCodexWeeklyWindow, subscriptionLimits, WEEKLY_WINDOW_MINS } from './subscription-limits.mjs';
+import { execFile } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { CACHE_TTL_MS, claudeGauges, codexGauge, codexGauges, createSubscriptionLimitsReader, readClaudeKeychain, readClaudeUsage, selectCodexWeeklyWindow, subscriptionLimits, WEEKLY_WINDOW_MINS } from './subscription-limits.mjs';
 
 const [weeklyGauge, fiveHourGauge] = [
   (usage, asOf) => claudeGauges(usage, asOf)[0],
@@ -228,4 +232,150 @@ test('clears a rejected in-flight read so the next attempt can recover', async (
   const recovered = await read();
   assert.equal(attempts, 2);
   assert.equal(recovered.asOf, ASOF);
+});
+
+// Claude credential sources. A fake fetch captures the bearer token so tests can
+// assert which source supplied it; nothing here touches the real Keychain.
+const FUTURE = Date.now() + 3_600_000;
+const credentials = (accessToken, expiresAt = FUTURE) => JSON.stringify({ claudeAiOauth: { accessToken, expiresAt } });
+
+async function withClaudeHome(fileContents, run) {
+  const home = await mkdtemp(join(tmpdir(), 'claude-home-'));
+  try {
+    if (fileContents !== undefined) await writeFile(join(home, '.credentials.json'), fileContents);
+    return await run(home);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+}
+
+function usageFetch() {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push(init.headers.authorization);
+    return { ok: true, status: 200, json: async () => ({ seven_day: { utilization: 10 } }) };
+  };
+  return { calls, fetchImpl };
+}
+
+function keychain(result) {
+  const calls = { count: 0 };
+  const read = async () => {
+    calls.count += 1;
+    if (result instanceof Error) throw result;
+    return result;
+  };
+  return { calls, read };
+}
+
+test('Claude credentials file stays the first source on every platform', async () => {
+  for (const platform of ['darwin', 'linux']) {
+    await withClaudeHome(credentials('file-token'), async (claudeHome) => {
+      const { calls, fetchImpl } = usageFetch();
+      const store = keychain(credentials('keychain-token'));
+      await readClaudeUsage({ claudeHome, fetchImpl, platform, readKeychain: store.read });
+      assert.deepEqual(calls, ['Bearer file-token']);
+      assert.equal(store.calls.count, 0);
+    });
+  }
+});
+
+test('macOS falls back to the Keychain when the credentials file is missing', async () => {
+  await withClaudeHome(undefined, async (claudeHome) => {
+    const { calls, fetchImpl } = usageFetch();
+    const store = keychain(`${credentials('keychain-token')}\n`);
+    const usage = await readClaudeUsage({ claudeHome, fetchImpl, platform: 'darwin', readKeychain: store.read });
+    assert.deepEqual(calls, ['Bearer keychain-token']);
+    assert.equal(usage.seven_day.utilization, 10);
+  });
+});
+
+test('non-macOS platforms never consult the Keychain', async () => {
+  for (const platform of ['linux', 'win32']) {
+    await withClaudeHome(undefined, async (claudeHome) => {
+      const store = keychain(credentials('keychain-token'));
+      await assert.rejects(readClaudeUsage({ claudeHome, fetchImpl: usageFetch().fetchImpl, platform, readKeychain: store.read }), { message: 'claude-no-token' });
+      assert.equal(store.calls.count, 0);
+    });
+  }
+});
+
+test('Keychain failures degrade to coarse unavailable reasons without a request', async () => {
+  const cases = [
+    { result: new Error('claude-no-token'), reason: 'claude-no-token' },
+    { result: new Error('timeout'), reason: 'timeout' },
+    { result: credentials('old-token', Date.now() - 1000), reason: 'claude-token-expired' },
+    { result: 'not json', reason: 'unreadable' },
+    { result: JSON.stringify({ claudeAiOauth: {} }), reason: 'claude-no-token' },
+  ];
+  await withClaudeHome(undefined, async (claudeHome) => {
+    for (const { result, reason } of cases) {
+      const { calls, fetchImpl } = usageFetch();
+      const readKeychain = keychain(result).read;
+      const summary = await subscriptionLimits({
+        readCodex: async () => codexResponse({}),
+        readClaude: () => readClaudeUsage({ claudeHome, fetchImpl, platform: 'darwin', readKeychain }),
+        now: () => new Date(ASOF),
+      });
+      const claude = summary.providers.filter((provider) => provider.id.startsWith('claude-code'));
+      assert.deepEqual(claude.map((provider) => [provider.status, provider.reason]), [['unavailable', reason], ['unavailable', reason]]);
+      assert.deepEqual(calls, []);
+    }
+  });
+});
+
+test('Keychain read uses fixed security(1) arguments and maps a failed exit', async () => {
+  const seen = [];
+  const execFileImpl = (outcome) => (file, args, options, callback) => {
+    seen.push({ file, args, shell: options.shell });
+    callback(...outcome);
+    return { kill: () => {} };
+  };
+  assert.equal(await readClaudeKeychain({ execFileImpl: execFileImpl([null, 'payload\n']) }), 'payload\n');
+  assert.deepEqual(seen[0], { file: '/usr/bin/security', args: ['find-generic-password', '-s', 'Claude Code-credentials', '-w'], shell: undefined });
+  const missing = Object.assign(new Error('exit 44'), { code: 44, killed: false, signal: null });
+  await assert.rejects(readClaudeKeychain({ execFileImpl: execFileImpl([missing, '']) }), { message: 'claude-no-token' });
+});
+
+test('Keychain deadline settles as timeout and kills a child that ignores SIGTERM', async () => {
+  // A real child that ignores SIGTERM and would exit long after the deadline.
+  let child;
+  const execFileImpl = (file, args, options, callback) => {
+    child = execFile(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setTimeout(() => {}, 5000)'], options, callback);
+    return child;
+  };
+  const started = Date.now();
+  await assert.rejects(readClaudeKeychain({ execFileImpl, timeoutMs: 200 }), { message: 'timeout' });
+  assert.ok(Date.now() - started < 1500, 'read settled at the deadline, not at child exit');
+  await new Promise((resolve) => (child.exitCode !== null || child.signalCode ? resolve() : child.once('exit', resolve)));
+  assert.equal(child.signalCode, 'SIGKILL');
+});
+
+test('a stuck Keychain read never holds healthy Codex gauges past the deadline', async () => {
+  let killed = 0;
+  const neverExits = () => ({ kill: () => { killed += 1; } });
+  await withClaudeHome(undefined, async (claudeHome) => {
+    const started = Date.now();
+    const summary = await subscriptionLimits({
+      readCodex: async () => codexResponse({
+        primary: { usedPercent: 50, windowDurationMins: 300, resetsAt: RESET_SECONDS },
+        secondary: { usedPercent: 25, windowDurationMins: WEEKLY_WINDOW_MINS, resetsAt: RESET_SECONDS },
+      }),
+      readClaude: () => readClaudeUsage({
+        claudeHome,
+        fetchImpl: usageFetch().fetchImpl,
+        platform: 'darwin',
+        readKeychain: () => readClaudeKeychain({ execFileImpl: neverExits, timeoutMs: 100 }),
+      }),
+      now: () => new Date(ASOF),
+    });
+    assert.ok(Date.now() - started < 1500);
+    assert.deepEqual(summary.providers.map((provider) => [provider.id, provider.status, provider.reason]), [
+      ['codex', 'ok', null],
+      ['claude-code', 'unavailable', 'timeout'],
+      ['codex-five-hour', 'ok', null],
+      ['claude-code-five-hour', 'unavailable', 'timeout'],
+    ]);
+    assert.equal(killed, 1);
+  });
 });

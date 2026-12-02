@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,8 @@ export const WEEKLY_WINDOW_MINS = 10080;
 export const CACHE_TTL_MS = 540_000;
 const CODEX_TIMEOUT_MS = 8000;
 const CLAUDE_TIMEOUT_MS = 5000;
+const KEYCHAIN_TIMEOUT_MS = 3000;
+const KEYCHAIN_SERVICE = 'Claude Code-credentials';
 const CLAUDE_API_BASE = 'https://api.anthropic.com';
 const CLAUDE_OAUTH_BETA = 'oauth-2025-04-20';
 
@@ -161,9 +163,44 @@ export function readCodexRateLimits({ command = 'codex' } = {}) {
   });
 }
 
-async function readClaudeToken(claudeHome) {
-  // A missing/unreadable store is the normal Keychain/DPAPI or signed-out case.
-  const raw = await readFile(join(claudeHome, '.credentials.json'), 'utf8').catch(() => { throw new Error('claude-no-token'); });
+/**
+ * macOS Claude Code keeps the credentials JSON in the login Keychain. Fixed
+ * argv, no shell; the secret arrives only on stdout and stays in memory.
+ * Non-zero exit (no item, access denied or cancelled) is the no-token case.
+ * The deadline settles the read even if the child ignores termination, so a
+ * stuck Keychain call can never hold the combined response.
+ */
+export function readClaudeKeychain({ execFileImpl = execFile, timeoutMs = KEYCHAIN_TIMEOUT_MS } = {}) {
+  let child;
+  const read = new Promise((resolve, reject) => {
+    child = execFileImpl(
+      '/usr/bin/security',
+      ['find-generic-password', '-s', KEYCHAIN_SERVICE, '-w'],
+      { maxBuffer: 64 * 1024, encoding: 'utf8' },
+      (error, stdout) => {
+        if (error) reject(new Error('claude-no-token'));
+        else resolve(String(stdout));
+      },
+    );
+  });
+  return withTimeout(read, timeoutMs, () => {
+    read.catch(() => {});
+    child?.kill?.('SIGKILL');
+  });
+}
+
+async function readClaudeCredentials(claudeHome, { platform, readKeychain }) {
+  try {
+    return await readFile(join(claudeHome, '.credentials.json'), 'utf8');
+  } catch (error) {
+    // The file stays the first source everywhere; only macOS falls back.
+    if (error?.code === 'ENOENT' && platform === 'darwin') return readKeychain();
+    throw new Error('claude-no-token');
+  }
+}
+
+async function readClaudeToken(claudeHome, sources) {
+  const raw = await readClaudeCredentials(claudeHome, sources);
   const parsed = JSON.parse(raw);
   const oauth = parsed?.claudeAiOauth;
   if (!oauth?.accessToken) throw new Error('claude-no-token');
@@ -175,8 +212,13 @@ async function readClaudeToken(claudeHome) {
  * Claude Code's own local OAuth token is read at request time and stays in this
  * function's scope: it is never logged, persisted, cached, or returned.
  */
-export async function readClaudeUsage({ claudeHome = process.env.CLAUDE_HOME || join(homedir(), '.claude'), fetchImpl = fetch } = {}) {
-  const token = await readClaudeToken(claudeHome);
+export async function readClaudeUsage({
+  claudeHome = process.env.CLAUDE_HOME || join(homedir(), '.claude'),
+  fetchImpl = fetch,
+  platform = process.platform,
+  readKeychain = readClaudeKeychain,
+} = {}) {
+  const token = await readClaudeToken(claudeHome, { platform, readKeychain });
   const controller = new AbortController();
   const response = await withTimeout(
     fetchImpl(`${CLAUDE_API_BASE}/api/oauth/usage`, {

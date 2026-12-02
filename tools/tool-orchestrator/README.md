@@ -95,9 +95,24 @@ refresh fails.
 Security boundary — the token and the raw provider responses stay inside
 `subscription-limits.mjs`:
 
-- the Claude token is read at request time (`$CLAUDE_HOME/.credentials.json`,
-  default `~/.claude`), kept in memory, and never logged, persisted, cached, or
-  sent to the browser;
+- the Claude token is read at request time from `$CLAUDE_HOME/.credentials.json`
+  (default `~/.claude`) on every platform. On macOS only, when that file is
+  absent, it falls back to the login Keychain item Claude Code uses (service
+  `Claude Code-credentials`) through `/usr/bin/security find-generic-password`
+  with fixed arguments, no shell, and a 3-second deadline that kills the child
+  and settles the Claude read even if the child does not exit. The token is kept in
+  memory and never logged, persisted, cached, put on a command line, or sent to
+  the browser;
+- on macOS, if `/usr/bin/security` has not already been granted access to that
+  item, the first Keychain read shows a system access prompt. A background
+  Cockpit may time out before it is answered, so the gauges stay unavailable
+  until access is granted. To grant it once from a terminal without printing
+  the secret, run
+  `security find-generic-password -s "Claude Code-credentials" -w >/dev/null`
+  and choose **Always Allow**, then refresh the widget. Always Allow trusts
+  `/usr/bin/security` for that item, which lets any process running as your
+  user read the Claude token without a prompt. Choose **Deny** to keep the
+  Claude gauges unavailable instead;
 - failures are reduced to a coarse reason class, so no provider payload or
   credential detail reaches logs or the client;
 - there is no mutation path and no OAuth refresh; a missing, expired, or
