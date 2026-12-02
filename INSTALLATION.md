@@ -137,7 +137,9 @@ These templates expose slash commands such as `/next-best-actions`, `/slc`, `/up
 
 Recommended Linux/macOS setup is symlinking tool-local command files to `framework/prompts/*.md`, so prompt changes arrive with normal framework updates. Copying the files is the simpler fallback, especially on Windows or filesystems where symlinks are inconvenient. In either case, inspect existing command files first and ask before replacing same-name local prompts/commands.
 
-Detailed Pi, OpenCode, and Claude Code setup options are documented in `framework/COMMANDS.md`. Do not mutate OpenCode `opencode.json` automatically during basic framework installation unless the Operator explicitly asks for it and the target config is clear.
+Antigravity CLI reads the workspace `AGENTS.md` directly. To expose the same prompts as optional slash commands, follow the [Antigravity setup and discovery check](COMMANDS.md#antigravity-cli-agy); normal framework skill lookup does not need native registration.
+
+Detailed setup options for all tools are documented in [`COMMANDS.md`](COMMANDS.md). Do not mutate OpenCode `opencode.json` automatically during basic framework installation unless the Operator explicitly asks for it and the target config is clear.
 
 Native commands are convenience adapters only. The framework remains usable through normal prompts.
 

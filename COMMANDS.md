@@ -43,7 +43,7 @@ This repository ships the command bodies once, as plain Markdown in [`prompts/`]
 | update-framework | [`prompts/update-framework.md`](prompts/update-framework.md) | `/update-framework` |
 | workspace-maintenance | [`prompts/workspace-maintenance.md`](prompts/workspace-maintenance.md) | `/workspace-maintenance` |
 
-Each file uses YAML frontmatter (`description`, `argument-hint`) and reads user input from `$ARGUMENTS`. The files are plain Markdown, so inspect and modify any command before invoking it.
+Each file uses YAML frontmatter (`description`, `argument-hint`) and marks the user input with `$ARGUMENTS`. Expansion depends on the tool. The files are plain Markdown, so inspect and modify any command before invoking it.
 
 ## Installing Into a Tool
 
@@ -67,6 +67,40 @@ mkdir -p "$DIR" && cp framework/prompts/*.md "$DIR/"
 
 Before installing either way, inspect the target directory first. Do not overwrite same-name local commands unless the Operator explicitly wants framework commands to replace them; the `ln -s` form intentionally fails when a target already exists. Preserve unrelated adapter state the installation flow manages, such as Claude Code's `.claude/skills/` and `CLAUDE.md`.
 
+### Antigravity CLI (`agy`)
+
+Antigravity [reads the workspace `AGENTS.md`](https://antigravity.google/docs/rules) directly. Normal prompts and index-based framework skill lookup need no additional setup. For native commands, Google [documents](https://antigravity.google/docs/skills) that each `.agents/skills/<name>/SKILL.md` becomes a slash command and that the name defaults to the folder name. The canonical prompts already have the required `description`.
+
+Run from the workspace root. If `.agents` or `.agents/skills` is a symlink, leave it and its target untouched: normal framework prompts still work. Both setup modes below reuse regular workspace directories and skip existing skills. Use `mode=copy` instead of `mode=link` if symlinks are unavailable.
+
+```bash
+(
+  set -e
+  mode=link
+  if [ -L .agents ] || [ -L .agents/skills ]; then
+    echo 'Skipping native commands: symlinked skills location. Normal framework prompts still work.' >&2
+    exit 1
+  fi
+  mkdir -p .agents/skills
+  for name in next-best-actions no-context scout slc update-framework workspace-maintenance; do
+    dir=".agents/skills/$name"
+    dest="$dir/SKILL.md"
+    if [ -L "$dir" ] || { [ -e "$dir" ] && [ ! -d "$dir" ]; }; then continue; fi
+    if [ -e "$dest" ] || [ -L "$dest" ]; then continue; fi
+    mkdir -p "$dir"
+    if [ "$mode" = copy ]; then
+      cp "framework/prompts/$name.md" "$dest"
+    else
+      ln -s "../../../framework/prompts/$name.md" "$dest"
+    fi
+  done
+)
+```
+
+After framework updates, compare any installed copies with the canonical prompts before refreshing them. No plugin, `.agents/skills.json`, or native registration of `framework/SKILLS/` is needed. These six entries are visible to the agent as skills as well as being explicitly invocable commands.
+
+**Verify without a model turn:** open `/skills` (or run `agy -p '/skills'`) and check the six names and descriptions against the canonical files. In an open session use `/skills reload` first. On `agy` 1.5.21 all six symlinked files were listed; that verifies discovery, not `$ARGUMENTS` substitution or enforcement of role and approval instructions. Before relying on the commands, try `/no-context Reply only with: amber kite` in a disposable workspace. Check that it replies `amber kite` without further file reads, and that `/update-framework` stops for approval before changes. Until verified, use a normal framework prompt for consequential work.
+
 ## Supported Tools
 
 These commands are meant to run in a workspace that has the framework installed, so the setup targets each tool's **workspace** command directory (the symlink resolves the installed `framework/prompts/`). Each tool also has a user/global command directory, but that is out of scope here.
@@ -76,6 +110,7 @@ These commands are meant to run in a workspace that has the framework installed,
 | Pi | `.pi/prompts/` | Frontmatter provides `description`; args as `$ARGUMENTS`. |
 | OpenCode | `.opencode/commands/` | Frontmatter provides `description`; args as `$ARGUMENTS` or positional `$1`, `$2`. Advanced: JSON/JSONC `command` config with `{file:framework/prompts/...}` substitution; leave `opencode.json` unchanged unless the Operator asks. |
 | Claude Code | `.claude/commands/` | Frontmatter provides `description` and `argument-hint`; args as `$ARGUMENTS` or positional `$1`, `$2`. The canonical files already use exactly this convention. |
+| Antigravity CLI | `.agents/skills/<name>/SKILL.md` | Same canonical file; [setup and verification](#antigravity-cli-agy). Discovery verified, execution parity not yet verified. |
 
 ## Safety Rules
 
