@@ -82,7 +82,8 @@ initDb(join(appHome, 'conversation_summaries.db'), `
 initDb(join(cliHome, 'conversation_summaries.db'), `
   INSERT INTO conversation_summaries VALUES
     ('cli-shared-1', 'Authoritative CLI title', 'CLI preview', 4, '2026-11-25 09:21:10.149008+00:00', ${sqlQuote(JSON.stringify([wsUri]))}, 'CASCADE_RUN_STATUS_IDLE', '', 'default-cli-project', '', '', 0, 'antigravity-cli'),
-    ('cli-child-1', 'CLI subagent', 'CLI child preview', 2, '2026-11-25 09:25:00.000000+00:00', ${sqlQuote(JSON.stringify([wsUri]))}, 'CASCADE_RUN_STATUS_IDLE', '', 'default-cli-project', '', '', 1, 'antigravity-cli'),
+    ('cli-child-1', 'CLI subagent', 'CLI child preview', 2, '2026-11-25 09:25:00.000000+00:00', ${sqlQuote(JSON.stringify([wsUri]))}, 'CASCADE_RUN_STATUS_IDLE', '', 'default-cli-project', '', '', 0, 'antigravity-cli'),
+    ('cli-depth-child', 'Depth-only CLI subagent', '', 2, '2026-11-25 09:26:00.000000+00:00', ${sqlQuote(JSON.stringify([wsUri]))}, 'CASCADE_RUN_STATUS_IDLE', '', 'default-cli-project', '', '', 1, 'antigravity-cli'),
     ('conflict-app-1', 'Conflicting CLI secondary', 'Bad override', 2, '2026-11-26 11:05:00.000000+00:00', ${sqlQuote(JSON.stringify([wsUri]))}, 'CASCADE_RUN_STATUS_IDLE', 'CORTEX_TRAJECTORY_SOURCE_CLI', 'default-cli-project', '', '', 0, 'antigravity-cli'),
     ('ambiguous-1', 'Ambiguous dup', 'Dup preview', 2, '2026-11-26 11:00:00.000000+00:00', ${sqlQuote(JSON.stringify([wsUri]))}, 'CASCADE_RUN_STATUS_IDLE', '', 'default-cli-project', '', '', 0, 'antigravity-cli'),
     ('cli-ghost-0', '', '', 0, '0001-01-01 00:00:00+00:00', ${sqlQuote(JSON.stringify([wsUri]))}, 'CASCADE_RUN_STATUS_IDLE', '', 'default-cli-project', '', '', 0, 'antigravity-cli');
@@ -154,11 +155,18 @@ await writeTranscript(cliHome, 'ambiguous-1', [
 await writeTranscript(cliHome, 'cli-shared-1', [
   { step_index: 0, type: 'USER_INPUT', source: 'USER_EXPLICIT', status: 'DONE', created_at: '2026-11-25T09:10:00Z', content: 'Hello from CLI' },
   { step_index: 1, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'DONE', created_at: '2026-11-25T09:10:05Z', model: 'gemini-4-hydrogen-high', input_tokens: 500, cache_read_tokens: 100, output_tokens: 50, content: 'CLI answer' },
+  { step_index: 2, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'RUNNING', created_at: '2026-11-25T09:10:06Z', input_tokens: 7, cache_read_tokens: 11, output_tokens: 13, content: 'Unfinished CLI answer' },
+]);
+
+await writeTranscript(cliHome, 'cli-depth-child', [
+  { step_index: 0, type: 'USER_INPUT', source: 'USER_EXPLICIT', status: 'DONE', created_at: '2026-11-25T09:24:00Z', content: 'Depth-only child prompt' },
+  { step_index: 1, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'DONE', created_at: '2026-11-25T09:24:05Z', input_tokens: 0, cache_read_tokens: 0, output_tokens: 0, content: 'Measured zero' },
 ]);
 
 await writeTranscript(cliHome, 'cli-child-1', [
   { step_index: 0, type: 'USER_INPUT', source: 'USER_EXPLICIT', status: 'DONE', created_at: '2026-11-25T09:22:00Z', content: 'CLI subagent prompt' },
-  { step_index: 1, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'DONE', created_at: '2026-11-25T09:22:05Z', model: 'gemini-4-hydrogen-high', content: 'CLI subagent answer' },
+  { step_index: 1, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'DONE', created_at: '2026-11-25T09:22:04Z', input_tokens: 3, cache_read_tokens: 2, output_tokens: 1, content: 'Measured CLI subagent answer' },
+  { step_index: 2, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'DONE', created_at: '2026-11-25T09:22:05Z', model: 'gemini-4-hydrogen-high', content: 'CLI subagent answer' },
 ]);
 
 await writeFile(join(piRoot, 'pi-1.jsonl'), [
@@ -198,7 +206,7 @@ test('lists unified App/IDE and CLI sessions, enforces authoritative ownership, 
 
   const agSessions = body.sessions.filter((s) => s.source === 'antigravity');
   const ids = agSessions.map((s) => s.id);
-  assert.deepEqual(ids.sort(), ['app-child-1', 'app-parent-1', 'cli-child-1', 'cli-shared-1']);
+  assert.deepEqual(ids.sort(), ['app-child-1', 'app-parent-1', 'cli-child-1', 'cli-depth-child', 'cli-shared-1']);
   assert.ok(!ids.includes('other-ws-1'), 'sibling prefix workspace must be excluded');
   assert.ok(!ids.includes('conflict-app-1'), 'secondary CLI row must not pull an App-owned other-workspace session into this workspace');
   assert.ok(!ids.includes('ambiguous-1'), 'ambiguous duplicate transcripts across both roots must be excluded');
@@ -239,6 +247,37 @@ test('lists unified App/IDE and CLI sessions, enforces authoritative ownership, 
   assert.equal(existsSync(join(cliHome, 'conversation_summaries.db-wal')), false);
   assert.equal(existsSync(join(cliHome, 'conversation_summaries.db-shm')), false);
   assert.ok(body.sessions.some((s) => s.source === 'pi' && s.id === 'pi-1'));
+});
+
+test('depth-only CLI child is browsable without a restore command or invented parent', async (t) => {
+  const server = await startServer();
+  t.after(() => server.close());
+
+  const { status, body } = await getResponse(server, '/api/session?ref=antigravity:cli-depth-child');
+  assert.equal(status, 200);
+  assert.equal(body.parentId, null);
+  assert.equal(body.parentSession, null);
+  assert.equal(restoreCommand(body), '');
+  assert.equal(body.contextLoad.latest, 0);
+  assert.equal(body.tokens.total, 0);
+});
+
+test('unfinished planner replies stay visible but do not change context or lifetime usage', async (t) => {
+  const server = await startServer();
+  t.after(() => server.close());
+
+  const { body } = await getResponse(server, '/api/session?ref=antigravity:cli-shared-1');
+  assert.equal(body.contextLoad.latest, 650);
+  assert.deepEqual(body.tokens, { input: 500, output: 50, cacheRead: 100, cacheWrite: 0, total: 650 });
+  assert.ok(body.entries.some((entry) => entry.message?.content?.some((block) => block.text === 'Unfinished CLI answer')));
+});
+
+test('a completed planner reply without counts clears the previous context reading', async (t) => {
+  const server = await startServer();
+  t.after(() => server.close());
+
+  const { body } = await getResponse(server, '/api/session?ref=antigravity:cli-child-1');
+  assert.equal(body.contextLoad.latest, null);
 });
 
 test('detail normalizes entries, pairs GENERIC results, degrades unpaired GENERIC and bounded ERROR_MESSAGE, links conversation_parents, and skips malformed lines', async (t) => {

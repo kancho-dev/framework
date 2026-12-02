@@ -191,13 +191,15 @@ export function parseAntigravityTranscript(content) {
           ...(output !== null ? { output } : {}),
           ...(cacheRead !== null ? { cacheRead } : {}),
         };
+      }
+      if (step.status === 'DONE') {
         if (input !== null) { sumInput += input; sawInput = true; }
         if (output !== null) { sumOutput += output; sawOutput = true; }
         if (cacheRead !== null) { sumCacheRead += cacheRead; sawCacheRead = true; }
         if (input !== null && output !== null && cacheRead !== null) {
           contextLoad.latest = input + output + cacheRead;
         } else {
-          hasPartialUsage = true;
+          if (usage) hasPartialUsage = true;
           contextLoad.latest = null;
         }
       }
@@ -363,6 +365,7 @@ function buildSummaryFromRecord(record, parsedStats) {
     source: 'antigravity',
     path: antigravityRef(record.id),
     parentId: record.parentId || null,
+    isChild: record.isChild,
     cliOrigin: record.cliOrigin,
     cwd: record.cwd,
     name: record.title || '',
@@ -451,7 +454,8 @@ export function createAntigravityAdapter({ appHome, cliHome, timeoutMs = 5000, s
       const cliOrigin = owner.kind === 'cli';
       const lastModifiedTime = normalizeTimestamp(authoritative.row.last_modified_time);
 
-      records.set(id, { id, cwd, title, preview, parentId, cliOrigin, lastModifiedTime, transcriptPath: owner.transcriptPath });
+      const isChild = Boolean(parentId) || authoritative.row.nesting_depth > 0;
+      records.set(id, { id, cwd, title, preview, parentId, isChild, cliOrigin, lastModifiedTime, transcriptPath: owner.transcriptPath });
     }));
 
     const warnings = errors.length > 0

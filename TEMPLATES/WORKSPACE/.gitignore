@@ -20,5 +20,5 @@ OPERATOR-NOTES.md
 .pi/
 .opencode/
 .claude/
-/.agents/skills/
+.agents/
 .tools-config/
