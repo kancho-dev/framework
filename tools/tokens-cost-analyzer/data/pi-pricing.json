@@ -1763,6 +1763,90 @@
       "notes": "Bundled from Pi ai generated model pricing; estimate only, not billing-authoritative."
     },
     {
+      "provider": "anthropic",
+      "model": "claude-fable-5-1",
+      "name": "Claude Fable 5.1",
+      "aliases": [
+        "anthropic/claude-fable-5-1"
+      ],
+      "effectiveDate": null,
+      "unit": "per_1m_tokens",
+      "input": 10,
+      "output": 50,
+      "cacheRead": 0.25,
+      "cacheWrite": 12.5,
+      "notes": "Bundled from Pi ai generated model pricing (@earendil-works/pi-ai 1.7.0, captured 2026-12-02); estimate only, not billing-authoritative."
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-fable-5-2",
+      "name": "Claude Fable 5.2",
+      "aliases": [
+        "anthropic/claude-fable-5-2"
+      ],
+      "effectiveDate": null,
+      "unit": "per_1m_tokens",
+      "input": 8,
+      "output": 40,
+      "cacheRead": 0.2,
+      "cacheWrite": 10,
+      "notes": "Bundled from Pi ai generated model pricing (@earendil-works/pi-ai 1.7.0, captured 2026-12-02); estimate only, not billing-authoritative."
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5",
+      "aliases": [
+        "anthropic/claude-haiku-5-5"
+      ],
+      "effectiveDate": null,
+      "unit": "per_1m_tokens",
+      "input": 0.1,
+      "output": 0.5,
+      "cacheRead": 0.01,
+      "cacheWrite": 0.125,
+      "tiers": [
+        {
+          "inputTokensAbove": 100000,
+          "input": 0.5,
+          "output": 2.5,
+          "cacheRead": 0.05,
+          "cacheWrite": 0.625
+        }
+      ],
+      "notes": "Bundled from Pi ai generated model pricing (@earendil-works/pi-ai 1.7.0, captured 2026-12-02); estimate only, not billing-authoritative."
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "name": "Claude Opus 5.5",
+      "aliases": [
+        "anthropic/claude-opus-5-5"
+      ],
+      "effectiveDate": null,
+      "unit": "per_1m_tokens",
+      "input": 4,
+      "output": 20,
+      "cacheRead": 0.2,
+      "cacheWrite": 5,
+      "notes": "Bundled from Pi ai generated model pricing (@earendil-works/pi-ai 1.7.0, captured 2026-12-02); estimate only, not billing-authoritative."
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5",
+      "aliases": [
+        "anthropic/claude-sonnet-5-5"
+      ],
+      "effectiveDate": null,
+      "unit": "per_1m_tokens",
+      "input": 2,
+      "output": 10,
+      "cacheRead": 0.1,
+      "cacheWrite": 2.5,
+      "notes": "Bundled from Pi ai generated model pricing (@earendil-works/pi-ai 1.7.0, captured 2026-12-02); estimate only, not billing-authoritative."
+    },
+    {
       "provider": "azure-openai-responses",
       "model": "gpt-4",
       "name": "GPT-4",
